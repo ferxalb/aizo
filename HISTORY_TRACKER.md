@@ -71,7 +71,7 @@ DRM/Wayland graphical profile; capability tokens + host policy engine skeleton.
 
 ## Milestone 001.1 + 002 — Core hardening; first interactive desktop
 - Date 2026-12-09 / branch `claude/jolly-bell-bvn7b6` (commits `9266b19`, `e8c6203`, + tracker update) / environment: Linux cloud VM, Intel Xeon 4 vCPU, QEMU 8.2.2 **TCG only** (no KVM/HVF).
-- **Closure status: CLOSED WITH OPEN ITEMS.** M002 completion criteria (real graphics, real input, >=1 graphical app, real telemetry) are met under TCG only. M001.1 is closed for the memcontrol RCA, test root, HVF procedure and cpu.max diagnosis; it is NOT fully closed for reproducibility, freezer and hardware confirmation (see Open).
+- **Closure status: CLOSED WITH OPEN ITEMS (closure accepted by the project owner, 2026-12-09).** M002 completion criteria (real graphics, real input, >=1 graphical app, real telemetry) are met under TCG only. M001.1 is closed for the memcontrol RCA, test root, HVF procedure and cpu.max diagnosis; it is NOT fully closed for reproducibility, freezer and hardware confirmation (see Open).
 
 ### Integrated
 memcontrol RCA + separate ext4 test root (`scripts/testroot.sh`), selftest diagnostics patch, single-variable kernel experiments (`kernel/experiments/`), ADR 0011-0013, `aizo hvf-check` + `tests/hvf/smoke.sh`, AiZO Shell (raw DRM/KMS, evdev, software raster), AiZO Pulse v0, `aizo.services=` init supervision, gfx overlay initramfs, QMP graphical tests, gfx benchmark + report scripts, Makefile (restored).
