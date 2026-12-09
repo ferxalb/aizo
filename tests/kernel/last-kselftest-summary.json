@@ -1,0 +1,163 @@
+{
+  "results": {
+    "cgroup.test_core": {
+      "ok": 11,
+      "not_ok": 0,
+      "skip": 1,
+      "xfail": 0,
+      "rc": 0,
+      "failed": []
+    },
+    "cgroup.test_cpu": {
+      "ok": 5,
+      "not_ok": 2,
+      "skip": 2,
+      "xfail": 0,
+      "rc": 1,
+      "failed": [
+        "test_cpucg_max",
+        "test_cpucg_max_nested"
+      ]
+    },
+    "cgroup.test_freezer": {
+      "ok": 15,
+      "not_ok": 2,
+      "skip": 0,
+      "xfail": 0,
+      "rc": 1,
+      "failed": [
+        "test_cgfreezer_ptrace",
+        "test_cgfreezer_stopped"
+      ]
+    },
+    "cgroup.test_kill": {
+      "ok": 3,
+      "not_ok": 0,
+      "skip": 0,
+      "xfail": 0,
+      "rc": 0,
+      "failed": []
+    },
+    "cgroup.test_memcontrol": {
+      "ok": 1,
+      "not_ok": 12,
+      "skip": 1,
+      "xfail": 0,
+      "rc": 1,
+      "failed": [
+        "test_memcg_current_peak",
+        "test_memcg_min",
+        "test_memcg_low",
+        "test_memcg_high",
+        "test_memcg_high_sync",
+        "test_memcg_max",
+        "test_memcg_reclaim",
+        "test_memcg_oom_events",
+        "test_memcg_sock",
+        "test_memcg_oom_group_leaf_events",
+        "test_memcg_oom_group_parent_events",
+        "test_memcg_oom_group_score_events"
+      ]
+    },
+    "cgroup.test_pids": {
+      "ok": 2,
+      "not_ok": 0,
+      "skip": 0,
+      "xfail": 0,
+      "rc": 0,
+      "failed": []
+    },
+    "clone3.clone3": {
+      "ok": 19,
+      "not_ok": 0,
+      "skip": 0,
+      "xfail": 0,
+      "rc": 0,
+      "failed": []
+    },
+    "landlock.base_test": {
+      "ok": 11,
+      "not_ok": 1,
+      "skip": 0,
+      "xfail": 0,
+      "rc": 1,
+      "failed": [
+        "global.cred_transfer"
+      ]
+    },
+    "landlock.fs_test": {
+      "ok": 174,
+      "not_ok": 27,
+      "skip": 5,
+      "xfail": 0,
+      "rc": 1,
+      "failed": [
+        "layout1.rule_inside_mount_ns",
+        "layout1.topology_changes_with_net_only",
+        "layout1.execute",
+        "layout1.umount_sandboxer",
+        "audit_layout1.execute_make",
+        "audit_layout1.execute_read",
+        "audit_layout1.write_file",
+        "audit_layout1.read_file",
+        "audit_layout1.read_dir",
+        "audit_layout1.remove_dir",
+        "audit_layout1.remove_file",
+        "audit_layout1.make_char",
+        "audit_layout1.make_whiteout",
+        "audit_layout1.make_dir",
+        "audit_layout1.make_reg",
+        "audit_layout1.make_sock",
+        "audit_layout1.make_fifo",
+        "audit_layout1.make_block",
+        "audit_layout1.make_sym",
+        "audit_layout1.refer_handled",
+        "audit_layout1.refer_make",
+        "audit_layout1.refer_rename",
+        "audit_layout1.refer_exchange",
+        "audit_layout1.refer_rename_half",
+        "audit_layout1.truncate",
+        "audit_layout1.ioctl_dev",
+        "audit_layout1.mount"
+      ]
+    },
+    "mount_setattr.mount_setattr_test": {
+      "ok": 24,
+      "not_ok": 10,
+      "skip": 0,
+      "xfail": 0,
+      "rc": 1,
+      "failed": [
+        "mount_setattr_idmapped.invalid_fd_negative",
+        "mount_setattr_idmapped.invalid_fd_large",
+        "mount_setattr_idmapped.invalid_fd_closed",
+        "mount_setattr_idmapped.invalid_fd_initial_userns",
+        "mount_setattr_idmapped.attached_mount_inside_current_mount_namespace",
+        "mount_setattr_idmapped.attached_mount_outside_current_mount_namespace",
+        "mount_setattr_idmapped.detached_mount_inside_current_mount_namespace",
+        "mount_setattr_idmapped.detached_mount_outside_current_mount_namespace",
+        "mount_setattr_idmapped.change_idmapping",
+        "mount_setattr_idmapped.idmap_mount_tree_invalid"
+      ]
+    },
+    "seccomp.seccomp_bpf": {
+      "ok": 101,
+      "not_ok": 8,
+      "skip": 3,
+      "xfail": 0,
+      "rc": 1,
+      "failed": [
+        "UPROBE.uprobe_attached.uprobe_default_allow",
+        "UPROBE.uprobe_attached.uprobe_default_block",
+        "UPROBE.uprobe_attached.uprobe_block_syscall",
+        "UPROBE.uprobe_attached.uprobe_default_block_with_syscall",
+        "UPROBE.uretprobe_attached.uprobe_default_allow",
+        "UPROBE.uretprobe_attached.uprobe_default_block",
+        "UPROBE.uretprobe_attached.uprobe_block_syscall",
+        "UPROBE.uretprobe_attached.uprobe_default_block_with_syscall"
+      ]
+    }
+  },
+  "unavailable": [],
+  "completed": true
+}

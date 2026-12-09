@@ -1,0 +1,1 @@
+Measured with a rootfs whose toolchain used Linux 6.19.14 headers (defconfig defect: headers must not be newer than the 6.18 kernel). Superseded by the re-run; kept as raw evidence. Note bench-run1 log shows the misconfigured baseline kernel failing readiness.

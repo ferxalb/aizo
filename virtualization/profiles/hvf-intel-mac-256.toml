@@ -1,0 +1,11 @@
+# Intel macOS (Hypervisor.framework). UNTESTED on real hardware - see docs/research/001-compatibility.md.
+[vm]
+name = "hvf-min"
+memory_mib = 256
+vcpus = 2
+accel = "hvf"
+allow_emulation = false
+kernel = "artifacts/bzImage-min"
+initrd = "artifacts/initramfs-min.cpio.zst"
+init = "aizo"
+cmdline_extra = "quiet"

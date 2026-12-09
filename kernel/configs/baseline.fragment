@@ -1,0 +1,19 @@
+# Reference baseline: upstream x86_64_defconfig + kvm_guest.config + only what the shared userspace needs
+# (initramfs w/ zstd, serial console, virtio-console for the agent). Not tuned. See ADR-0003.
+CONFIG_BLK_DEV_INITRD=y
+CONFIG_RD_ZSTD=y
+CONFIG_KERNEL_ZSTD=y
+CONFIG_VIRTIO_CONSOLE=y
+CONFIG_VIRTIO_BALLOON=y
+CONFIG_HW_RANDOM_VIRTIO=y
+CONFIG_DRM_VIRTIO_GPU=y
+CONFIG_FB_DEVICE=y
+CONFIG_DRM_FBDEV_EMULATION=y
+CONFIG_OVERLAY_FS=y
+# Added after the first baseline run failed AiZO's own readiness checks (upstream defconfig lacks the memory
+# cgroup controller and user namespaces). The baseline must offer the same functionality to be a fair comparison.
+CONFIG_MEMCG=y
+CONFIG_USER_NS=y
+CONFIG_LOCALVERSION="-baseline"
+CONFIG_LOCALVERSION_AUTO=n
+CONFIG_MODULES=n

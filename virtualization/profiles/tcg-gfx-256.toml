@@ -1,0 +1,12 @@
+# Graphical smoke-test profile (virtio-gpu), emulated.
+[vm]
+name = "tcg-gfx"
+memory_mib = 256
+vcpus = 1
+accel = "tcg"
+allow_emulation = true
+kernel = "artifacts/bzImage-min"
+initrd = "artifacts/initramfs-min.cpio.zst"
+init = "aizo"
+[devices]
+graphics = true
