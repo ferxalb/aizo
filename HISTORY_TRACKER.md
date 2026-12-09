@@ -69,6 +69,19 @@ Rust-for-Linux (blocked: no `bindgen`/`rust-src`); persistence on disk, networki
 Run full suite + benchmarks on the Intel iMac with HVF; root-cause memcontrol; virtio-blk persistence and `switch_root` Space roots;
 DRM/Wayland graphical profile; capability tokens + host policy engine skeleton.
 
+## Milestone 001.1 + 002 — Core hardening; first interactive desktop (in progress)
+- Date 2026-12-09 / branch `claude/jolly-bell-bvn7b6` / environment: Linux cloud VM, QEMU 8.2.2 **TCG only** (no KVM/HVF).
+### Integrated
+memcontrol RCA + separate ext4 test root, selftest diagnostics patch, single-variable kernel experiments, `aizo hvf-check`, AiZO Shell (raw DRM/KMS, evdev, software raster), AiZO Pulse v0, gfx overlay initramfs, automated QMP graphical tests, gfx benchmark + report scripts.
+### Key results
+12 memcontrol failures explained (test-env/selftest bugs, no kernel defect found); cpu.max cause = selftest HZ fallback; desktop boots to first frame ≈2.9 s guest uptime, 5 resolutions + 5 boot cycles pass; Pulse overhead not measurable at n=5. Reports: `docs/m001.1-report.md`, `docs/m002-report.md`.
+### Corrections
+M001 "cpu.max flaky under TCG" was wrong (deterministic, 5/5); M001 Makefile was never committed; baseline kernel lacks CFS_BANDWIDTH (not capability-equivalent).
+### Not verified / open
+HVF/KVM; initramfs reproducibility (hash differs from M001, uninvestigated); freezer intermittency; Profile B/C evaluation; idle CPU ~16 % of a core under TCG unexplained; production rootfs rebuild + full regression rerun; 30-run statistics.
+### Evidence
+`docs/m001.1-memcontrol-rca.md`, `docs/m001.1-report.md`, `docs/m002-report.md`, ADR 0011–0013, `tests/kernel/{memcg,ksft}/`, `benchmarks/results/20261209T224506Z-gfx/`, `docs/screenshots/m002/`.
+
 ---
 <!-- Template for next entry:
 ## Milestone NNN — Title

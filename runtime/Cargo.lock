@@ -41,6 +41,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "aizo-pulse"
+version = "0.1.0"
+dependencies = [
+ "aizo-telemetry",
+ "libc",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "aizo-resource"
 version = "0.1.0"
 dependencies = [
@@ -58,6 +68,14 @@ dependencies = [
  "serde",
  "serde_json",
  "toml",
+]
+
+[[package]]
+name = "aizo-shell"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "serde_json",
 ]
 
 [[package]]

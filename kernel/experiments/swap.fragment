@@ -1,0 +1,2 @@
+# M001.1 experiment: single variable vs profile "min" -> swap support on (memcg memory.swap.* files, /proc/swaps)
+CONFIG_SWAP=y

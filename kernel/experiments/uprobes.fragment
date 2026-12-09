@@ -1,0 +1,4 @@
+# M001.1 experiment: UPROBES. UPROBES is def_bool n and is only selected by UPROBE_EVENTS (needs PERF_EVENTS + FTRACE).
+CONFIG_PERF_EVENTS=y
+CONFIG_FTRACE=y
+CONFIG_UPROBE_EVENTS=y

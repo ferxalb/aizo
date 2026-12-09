@@ -1,0 +1,11 @@
+# runs=5
+test	pass	FAIL	SKIP
+test_cpucg_subtree_control	5	0	0
+test_cpucg_stats	5	0	0
+test_cpucg_nice	5	0	0
+test_cpucg_weight_overprovisioned	5	0	0
+test_cpucg_weight_underprovisioned	0	0	5
+test_cpucg_nested_weight_overprovisioned	5	0	0
+test_cpucg_nested_weight_underprovisioned	0	0	5
+test_cpucg_max	5	0	0
+test_cpucg_max_nested	4	1	0

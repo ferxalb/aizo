@@ -5,6 +5,8 @@
 P="${1:-min}"; ACTION="${2:-build}"
 # Optional single-variable experiment: AIZO_KERNEL_COMPRESSION=gzip|xz|zstd (default zstd) -> own out dir + artifact name.
 KC="${AIZO_KERNEL_COMPRESSION:-}"; VAR=""; [ -n "$KC" ] && VAR="-$KC"
+# Optional single-variable experiment: AIZO_KERNEL_VARIANT=<name> AIZO_EXTRA_FRAGMENTS="f1 f2" (absolute paths) -> own out dir + artifact name.
+EXTRA=(); if [ -n "${AIZO_KERNEL_VARIANT:-}" ]; then VAR="$VAR-$AIZO_KERNEL_VARIANT"; read -r -a EXTRA <<<"${AIZO_EXTRA_FRAGMENTS:-}"; fi
 SRC="$BUILD/src/linux-$KERNEL_VERSION"; OUT="$BUILD/kernel-$P$VAR"; CF="$ROOT/kernel/configs"
 [ -d "$SRC" ] || { echo "run 'make fetch' first" >&2; exit 1; }
 # Reproducibility: fixed build identity (kernel.org release timestamp of the pinned version).
@@ -23,6 +25,7 @@ case "$P" in
   debug) frags=("$CF"/0*.fragment "$CF"/[1-5]*.fragment "$CF"/90-debug.fragment); "${M[@]}" tinyconfig >/dev/null ;;
   *) echo "unknown profile $P" >&2; exit 2 ;;
 esac
+frags+=("${EXTRA[@]}")
 # merge_config.sh honors later fragments; -m merges into existing .config, olddefconfig resolves deps.
 ( cd "$OUT" && "$SRC/scripts/kconfig/merge_config.sh" -m -O "$OUT" "$OUT/.config" "${frags[@]}" >/dev/null 2>"$OUT/merge.log" )
 if [ -n "$KC" ]; then

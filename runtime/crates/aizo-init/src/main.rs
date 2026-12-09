@@ -11,6 +11,29 @@ use std::time::{Duration, Instant};
 const AGENT: &str = "/sbin/aizo-guest-agent";
 const GRACE: Duration = Duration::from_secs(2);
 
+/// Extra services from `aizo.services=a,b` on the kernel command line (absolute paths only).
+fn extra_services() -> Vec<String> {
+    let cmdline = std::fs::read_to_string("/proc/cmdline").unwrap_or_default();
+    parse_services(&cmdline)
+}
+
+fn parse_services(cmdline: &str) -> Vec<String> {
+    cmdline
+        .split_whitespace()
+        .find_map(|t| t.strip_prefix("aizo.services="))
+        .map(|v| {
+            v.split(',')
+                .filter(|p| {
+                    p.starts_with("/sbin/")
+                        || p.starts_with("/usr/sbin/")
+                        || p.starts_with("/usr/bin/")
+                })
+                .map(str::to_string)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
 fn log(msg: &str) {
     println!("aizo-init: {msg}");
 }
@@ -42,7 +65,7 @@ fn mount_all() {
 }
 
 struct Service {
-    path: &'static str,
+    path: String,
     pid: Option<i32>,
     policy: RestartPolicy,
     restart_at: Option<Instant>,
@@ -51,7 +74,7 @@ struct Service {
 
 impl Service {
     fn start(&mut self) {
-        match std::process::Command::new(self.path).spawn() {
+        match std::process::Command::new(&self.path).spawn() {
             // std's Child is dropped without waiting; PID 1 reaps via waitpid(-1) instead.
             Ok(c) => self.pid = Some(c.id() as i32),
             Err(e) => {
@@ -114,28 +137,40 @@ fn main() {
         sys::reboot(libc::LINUX_REBOOT_CMD_HALT);
         std::process::exit(1)
     });
-    let mut agent = Service {
-        path: AGENT,
-        pid: None,
-        policy: RestartPolicy::new(5, Duration::from_secs(30)),
-        restart_at: None,
-        failed: false,
-    };
-    agent.start();
+    // Supervised services: the guest agent always; extra ones only if named on the kernel cmdline
+    // (aizo.services=/sbin/aizo-pulse,/sbin/aizo-shell), so the minimal profile is unchanged.
+    let mut svcs: Vec<Service> = std::iter::once(AGENT.to_string())
+        .chain(extra_services())
+        .map(|path| Service {
+            path,
+            pid: None,
+            policy: RestartPolicy::new(5, Duration::from_secs(30)),
+            restart_at: None,
+            failed: false,
+        })
+        .collect();
+    for s in &mut svcs {
+        s.start();
+    }
     loop {
-        let timeout = match agent.restart_at {
-            Some(t) => t
-                .saturating_duration_since(Instant::now())
-                .as_millis()
-                .min(1000) as i32,
-            None => -1,
-        };
+        let timeout = svcs
+            .iter()
+            .filter_map(|s| s.restart_at)
+            .min()
+            .map_or(-1, |t| {
+                t.saturating_duration_since(Instant::now())
+                    .as_millis()
+                    .min(1000) as i32
+            });
         match sys::next_signal(sfd, timeout) {
             Some(libc::SIGCHLD) => {
                 for (pid, status) in sys::reap_each() {
-                    if Some(pid) == agent.pid {
-                        log(&format!("agent (pid {pid}) exited, status {status:#x}"));
-                        agent.on_exit(Instant::now());
+                    if let Some(s) = svcs.iter_mut().find(|s| s.pid == Some(pid)) {
+                        log(&format!(
+                            "{} (pid {pid}) exited, status {status:#x}",
+                            s.path
+                        ));
+                        s.on_exit(Instant::now());
                     }
                 }
             }
@@ -148,12 +183,36 @@ fn main() {
             }
             _ => {}
         }
-        if let Some(t) = agent.restart_at {
-            if Instant::now() >= t && !agent.failed {
-                agent.restart_at = None;
-                log("restarting agent");
-                agent.start();
+        for s in &mut svcs {
+            if let Some(t) = s.restart_at {
+                if Instant::now() >= t && !s.failed {
+                    s.restart_at = None;
+                    log(&format!("restarting {}", s.path));
+                    s.start();
+                }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_services;
+
+    #[test]
+    fn services_parse_from_cmdline() {
+        assert_eq!(
+            parse_services("console=ttyS0 aizo.services=/sbin/aizo-pulse,/sbin/aizo-shell quiet"),
+            vec!["/sbin/aizo-pulse", "/sbin/aizo-shell"]
+        );
+        assert!(parse_services("console=ttyS0").is_empty());
+    }
+
+    #[test]
+    fn services_reject_paths_outside_system_dirs() {
+        assert_eq!(
+            parse_services("aizo.services=/tmp/evil,/sbin/ok,../x"),
+            vec!["/sbin/ok"]
+        );
     }
 }
