@@ -31,6 +31,32 @@ min vs upstream-defconfig baseline: ready −28 %, bzImage −67 % · Space crea
 - Baseline kernel failed the readiness gate (no memcg / user ns) → baseline fixed, re-measured.
 - Toolchain used 6.19.14 headers for a 6.18 kernel → defconfig fixed, rootfs, tests and all benchmarks redone (old data in `benchmarks/results/superseded-6.19-headers/`).
 
+### Errors encountered (and how each was resolved)
+| # | Error | Cause | Resolution |
+|---|---|---|---|
+| 1 | Kernel `tinyconfig` dropped 22 requested options | tinyconfig hides deps (SHMEM, SLUB_TINY, CPU_MITIGATIONS, RELOCATABLE, MISC_FILESYSTEMS); some symbols removed upstream (RANDOM_TRUST_CPU, PROC_PID_CPUSET) | Added `tools/checkconfig.py` audit; fixed fragments; 0 dropped |
+| 2 | Debug kernel dropped 21 KUnit options | Missing `CONFIG_RUNTIME_TESTING_MENU` | Added; rebuilt; 0 dropped |
+| 3 | Graphics smoke test: black 640x480 screendump | With `VT=n` nothing does the initial KMS modeset; identical-mode `FBIOPUT_VSCREENINFO` is a no-op | Forced `FB_ACTIVATE_FORCE` modeset; pixel check passes |
+| 4 | Host got `Connection reset` / `Broken pipe` instead of "QEMU exited" | Read/write errors on the control socket were treated as fatal | Treated as reconnect/exit-check; killed VM detected in <2 s |
+| 5 | Space test check `oom_guest_healthy` missing from the guest | My edit silently failed to apply after `cargo fmt` reflowed the code; stale rootfs binary | Re-applied edit, rebuilt rootfs through `make rootfs` |
+| 6 | KUnit totals potentially double counted | Two summary-line styles summed together | Count result lines per KTAP nesting depth |
+| 7 | Baseline kernel failed readiness 30/30 | Upstream defconfig lacks memory cgroup controller and user namespaces; my baseline was not functionally equivalent | Added MEMCG/USER_NS to baseline, rebuilt, re-measured (ADR-0003) |
+| 8 | Toolchain used Linux 6.19.14 headers for a 6.18 kernel | Wrong Buildroot option (`..._CUSTOM_6_18` does not select headers) | `BR2_KERNEL_HEADERS_6_18=y`; rebuilt rootfs; re-ran all tests and benchmarks |
+| 9 | Test-design mistakes | Agent-as-PID-1 test could not find its port; BusyBox-init tests ran on a BusyBox-less dev initramfs; `DEBUG_KERNEL` asserted off though `EXPERT` selects it | Switched to `cgroup_disable=memory` readiness test; tests default to the real rootfs; assert real debug facilities instead |
+| 10 | clippy `-D warnings` failures, one TOML test wrong (`'\n'` literal) | Needless casts, `drop` of a closure, `.ok()` match | Fixed; fmt/clippy/test clean |
+
+### Limitations
+- **Accelerator:** every runtime result is QEMU TCG (software emulation); no HVF/KVM/WHPX run; Intel iMac untested; VT-x/EPT/Unrestricted Guest only *inferred* from `kern.hv_support`.
+- **Performance:** ≤2 s hardware boot target not evaluated; virtualization overhead not measurable; session-to-session drift ≈4 %, so effects <5 % are not claimed; single shared cloud VM; idle-CPU windows only 3 s.
+- **Baseline:** only the upstream `x86_64_defconfig` family, not a distro kernel.
+- **Isolation:** Spaces are container-level (shared guest kernel); user namespaces compiled in but unused; guest is single-tenant root; no secure-erase claim (tmpfs is RAM, host may swap).
+- **Persistence:** only "survives Space destruction" inside a RAM-backed guest FS; no virtio-blk volume yet.
+- **Control channel:** protected only by run-dir permissions (0700 socket); no per-session tokens.
+- **Kernel:** no SELinux/AppArmor/BPF-LSM, audit, keyring or uprobes; no modules; Rust-for-Linux blocked (`bindgen`, `rust-src` missing); vsock compiled in but untested.
+- **Testing gaps:** kselftest `mm`/`proc`/`futex`/`namespaces`/`overlayfs` not run; `pivot_root` impossible on the initramfs root; `mkfs.ext4` absent from image; 7 of 11 kselftest binaries have reviewed failures, `test_memcontrol` (12) unexplained.
+- **Supply chain:** rootfs reproducibility unchecked; no SBOM, `cargo vet`/`cargo deny`; Rust crates unaudited.
+- **Scope:** no desktop/compositor/Wayland, networking tests, AI services, installer/DMG, Windows or Apple Silicon.
+
 ### Not verified / open
 HVF, KVM, WHPX execution; Intel iMac compatibility; rootfs reproducibility; kselftest `test_memcontrol` (12 failures, unexplained);
 Rust-for-Linux (blocked: no `bindgen`/`rust-src`); persistence on disk, networking, desktop, AI services (deferred).
