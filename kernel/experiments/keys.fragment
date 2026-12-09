@@ -1,0 +1,2 @@
+# M001.1 experiment: KEYS (landlock base_test global.cred_transfer needs keyctl)
+CONFIG_KEYS=y

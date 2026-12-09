@@ -51,6 +51,59 @@ fn vm_err(e: VmError) -> ExitCode {
     fail(code, e)
 }
 
+/// `aizo hvf-check [--json]`: Intel-macOS HVF readiness. Exit 0 = every prerequisite observed, 3 = blocked (never a silent pass).
+fn cmd_hvf_check(args: &[String]) -> ExitCode {
+    let r = aizo_runtime::hvf::assess(aizo_runtime::hvf::collect("qemu-system-x86_64"));
+    if flag(args, "--json") {
+        println!("{}", json!(r));
+    } else {
+        let f = &r.facts;
+        println!(
+            "os              : {} {}",
+            f.os,
+            f.macos_version.as_deref().unwrap_or("-")
+        );
+        println!(
+            "cpu             : {} (VMX: {:?})",
+            f.cpu_model.as_deref().unwrap_or("-"),
+            f.cpu_has_vmx
+        );
+        println!(
+            "kern.hv_support : {:?}   kern.hv_vmm_present: {:?}",
+            f.kern_hv_support, f.kern_hv_vmm_present
+        );
+        println!("host memory     : {:?} MiB", f.host_mem_mib);
+        println!(
+            "qemu            : {} {} (hvf listed: {:?}, entitled: {:?})",
+            f.qemu_path.as_deref().unwrap_or("-"),
+            f.qemu_version.as_deref().unwrap_or("-"),
+            f.qemu_lists_hvf,
+            f.qemu_entitled
+        );
+        println!("display backends: {}", f.qemu_display_backends.join(" "));
+        println!("gpus            : {}", f.gpus.join("; "));
+        for w in &r.warnings {
+            println!("warning         : {w}");
+        }
+        for b in &r.blockers {
+            println!("BLOCKER         : {b}");
+        }
+        println!(
+            "HVF verdict     : {}",
+            if r.ready {
+                "READY (prerequisites observed; a smoke boot is still required before any claim)"
+            } else {
+                "BLOCKED"
+            }
+        );
+    }
+    if r.ready {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::from(3)
+    }
+}
+
 fn cmd_doctor(args: &[String]) -> ExitCode {
     let h = host::detect("qemu-system-x86_64");
     let mut problems: Vec<String> = Vec::new();
@@ -426,6 +479,7 @@ fn main() -> ExitCode {
     };
     match cmd.as_str() {
         "doctor" => cmd_doctor(rest),
+        "hvf-check" => cmd_hvf_check(rest),
         "host" => {
             println!(
                 "{}",

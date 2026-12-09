@@ -1,0 +1,16 @@
+# runs=10
+test	pass	FAIL	SKIP
+test_memcg_subtree_control	10	0	0
+test_memcg_current_peak	10	0	0
+test_memcg_min	8	2	0
+test_memcg_low	9	1	0
+test_memcg_high	10	0	0
+test_memcg_high_sync	10	0	0
+test_memcg_max	10	0	0
+test_memcg_reclaim	10	0	0
+test_memcg_oom_events	10	0	0
+test_memcg_swap_max_peak	0	0	10
+test_memcg_sock	10	0	0
+test_memcg_oom_group_leaf_events	10	0	0
+test_memcg_oom_group_parent_events	10	0	0
+test_memcg_oom_group_score_events	10	0	0

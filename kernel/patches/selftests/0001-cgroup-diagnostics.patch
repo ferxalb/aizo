@@ -1,0 +1,1096 @@
+diff -ruN a/tools/testing/selftests/cgroup/lib/cgroup_util.c b/tools/testing/selftests/cgroup/lib/cgroup_util.c
+--- a/tools/testing/selftests/cgroup/lib/cgroup_util.c	2026-12-09 21:08:06.919419527 +0000
++++ b/tools/testing/selftests/cgroup/lib/cgroup_util.c	2026-12-09 21:08:06.944262902 +0000
+@@ -192,6 +192,8 @@
+ 
+ 	snprintf(path, sizeof(path), "%s/%s", cgroup, control);
+ 	ret = write_text(path, buf, len);
++	if (ret != len)
++		fprintf(stderr, "# DIAG cg_write(%s, \"%s\") -> %zd errno=%d (%s)\n", path, buf, ret, errno, strerror(errno));
+ 	return ret == len ? 0 : ret;
+ }
+ 
+diff -ruN a/tools/testing/selftests/cgroup/test_memcontrol.c b/tools/testing/selftests/cgroup/test_memcontrol.c
+--- a/tools/testing/selftests/cgroup/test_memcontrol.c	2026-12-09 21:08:06.917800452 +0000
++++ b/tools/testing/selftests/cgroup/test_memcontrol.c	2026-12-09 21:30:17.212275987 +0000
+@@ -21,6 +21,15 @@
+ #include "kselftest.h"
+ #include "cgroup_util.h"
+ 
++
++/*
++ * AiZO diagnostic instrumentation (stderr only; no assertion is changed): report which check failed and why.
++ * Every "goto cleanup" becomes DIAG_FAIL(), which prints function, line and errno before jumping.
++ */
++#define DIAG_FAIL() do { \
++	fprintf(stderr, "# DIAG %s:%d failure path (errno=%d %s)\n", __func__, __LINE__, errno, strerror(errno)); \
++	goto cleanup; } while (0)
++
+ static bool has_localevents;
+ static bool has_recursiveprot;
+ 
+@@ -36,12 +45,12 @@
+ 	int i;
+ 
+ 	if (fstat(fd, &st))
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	size += st.st_size;
+ 
+ 	if (ftruncate(fd, size))
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	for (i = 0; i < size; i += sizeof(buf))
+ 		read(fd, buf, sizeof(buf));
+@@ -186,17 +195,17 @@
+ 
+ 	current = cg_read_long(cgroup, "memory.current");
+ 	if (current < size)
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+-	if (!values_close(size, current, 3))
+-		goto cleanup;
++	if (!values_close_report(size, current, 3))
++		DIAG_FAIL();
+ 
+ 	anon = cg_read_key_long(cgroup, "memory.stat", "anon ");
+ 	if (anon < 0)
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+-	if (!values_close(anon, current, 3))
+-		goto cleanup;
++	if (!values_close_report(anon, current, 3))
++		DIAG_FAIL();
+ 
+ 	ret = 0;
+ cleanup:
+@@ -216,18 +225,18 @@
+ 		return -1;
+ 
+ 	if (alloc_pagecache(fd, size))
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	current = cg_read_long(cgroup, "memory.current");
+ 	if (current < size)
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	file = cg_read_key_long(cgroup, "memory.stat", "file ");
+ 	if (file < 0)
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+-	if (!values_close(file, current, 10))
+-		goto cleanup;
++	if (!values_close_report(file, current, 10))
++		DIAG_FAIL();
+ 
+ 	ret = 0;
+ 
+@@ -252,25 +261,25 @@
+ 
+ 	memcg = cg_name(root, "memcg_test");
+ 	if (!memcg)
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	if (cg_create(memcg))
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	current = cg_read_long(memcg, "memory.current");
+ 	if (current != 0)
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	peak = cg_read_long(memcg, "memory.peak");
+ 	if (peak != 0)
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	if (cg_run(memcg, alloc_anon_50M_check, NULL))
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	peak = cg_read_long(memcg, "memory.peak");
+ 	if (peak < MB(50))
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	/*
+ 	 * We'll open a few FDs for the same memory.peak file to exercise the free-path
+@@ -291,7 +300,7 @@
+ 	 * checking the writable bit on the file's st_mode)
+ 	 */
+ 	if (fstat(peak_fd, &ss))
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	if ((ss.st_mode & S_IWUSR) == 0) {
+ 		ret = KSFT_SKIP;
+@@ -301,73 +310,73 @@
+ 	peak_fd2 = cg_open(memcg, "memory.peak", O_RDWR | O_APPEND | O_CLOEXEC);
+ 
+ 	if (peak_fd2 == -1)
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	peak_fd3 = cg_open(memcg, "memory.peak", O_RDWR | O_APPEND | O_CLOEXEC);
+ 
+ 	if (peak_fd3 == -1)
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	/* any non-empty string resets, but make it clear */
+ 	static const char reset_string[] = "reset\n";
+ 
+ 	peak_reset = write(peak_fd, reset_string, sizeof(reset_string));
+ 	if (peak_reset != sizeof(reset_string))
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	peak_reset = write(peak_fd2, reset_string, sizeof(reset_string));
+ 	if (peak_reset != sizeof(reset_string))
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	peak_reset = write(peak_fd3, reset_string, sizeof(reset_string));
+ 	if (peak_reset != sizeof(reset_string))
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	/* Make sure a completely independent read isn't affected by our  FD-local reset above*/
+ 	peak = cg_read_long(memcg, "memory.peak");
+ 	if (peak < MB(50))
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	fd2_closed = true;
+ 	if (close(peak_fd2))
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	peak_fd4 = cg_open(memcg, "memory.peak", O_RDWR | O_APPEND | O_CLOEXEC);
+ 
+ 	if (peak_fd4 == -1)
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	peak_reset = write(peak_fd4, reset_string, sizeof(reset_string));
+ 	if (peak_reset != sizeof(reset_string))
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	peak = cg_read_long_fd(peak_fd);
+ 	if (peak > MB(30) || peak < 0)
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	if (cg_run(memcg, alloc_pagecache_50M_check, NULL))
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	peak = cg_read_long(memcg, "memory.peak");
+ 	if (peak < MB(50))
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	/* Make sure everything is back to normal */
+ 	peak = cg_read_long_fd(peak_fd);
+ 	if (peak < MB(50))
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	peak = cg_read_long_fd(peak_fd4);
+ 	if (peak < MB(50))
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	fd3_closed = true;
+ 	if (close(peak_fd3))
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	fd4_closed = true;
+ 	if (close(peak_fd4))
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	ret = KSFT_PASS;
+ 
+@@ -489,22 +498,22 @@
+ 
+ 	fd = get_temp_fd();
+ 	if (fd < 0)
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	parent[0] = cg_name(root, "memcg_test_0");
+ 	if (!parent[0])
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	parent[1] = cg_name(parent[0], "memcg_test_1");
+ 	if (!parent[1])
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	parent[2] = cg_name(parent[0], "memcg_test_2");
+ 	if (!parent[2])
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	if (cg_create(parent[0]))
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	if (cg_read_long(parent[0], attribute)) {
+ 		/* No memory.min on older kernels is fine */
+@@ -514,30 +523,30 @@
+ 	}
+ 
+ 	if (cg_write(parent[0], "cgroup.subtree_control", "+memory"))
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	if (cg_write(parent[0], "memory.max", "200M"))
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	if (cg_write(parent[0], "memory.swap.max", "0"))
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	if (cg_create(parent[1]))
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	if (cg_write(parent[1], "cgroup.subtree_control", "+memory"))
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	if (cg_create(parent[2]))
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	for (i = 0; i < ARRAY_SIZE(children); i++) {
+ 		children[i] = cg_name_indexed(parent[1], "child_memcg", i);
+ 		if (!children[i])
+-			goto cleanup;
++			DIAG_FAIL();
+ 
+ 		if (cg_create(children[i]))
+-			goto cleanup;
++			DIAG_FAIL();
+ 
+ 		if (i > 2)
+ 			continue;
+@@ -547,18 +556,18 @@
+ 	}
+ 
+ 	if (cg_write(parent[1],   attribute, "50M"))
+-		goto cleanup;
++		DIAG_FAIL();
+ 	if (cg_write(children[0], attribute, "75M"))
+-		goto cleanup;
++		DIAG_FAIL();
+ 	if (cg_write(children[1], attribute, "25M"))
+-		goto cleanup;
++		DIAG_FAIL();
+ 	if (cg_write(children[2], attribute, "0"))
+-		goto cleanup;
++		DIAG_FAIL();
+ 	if (cg_write(children[3], attribute, "500M"))
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	attempts = 0;
+-	while (!values_close(cg_read_long(parent[1], "memory.current"),
++	while (!values_close_report(cg_read_long(parent[1], "memory.current"),
+ 			     MB(150), 3)) {
+ 		if (attempts++ > 5)
+ 			break;
+@@ -566,38 +575,38 @@
+ 	}
+ 
+ 	if (cg_run(parent[2], alloc_anon, (void *)MB(148)))
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+-	if (!values_close(cg_read_long(parent[1], "memory.current"), MB(50), 3))
+-		goto cleanup;
++	if (!values_close_report(cg_read_long(parent[1], "memory.current"), MB(50), 3))
++		DIAG_FAIL();
+ 
+ 	for (i = 0; i < ARRAY_SIZE(children); i++)
+ 		c[i] = cg_read_long(children[i], "memory.current");
+ 
+-	if (!values_close(c[0], MB(29), 15))
+-		goto cleanup;
++	if (!values_close_report(c[0], MB(29), 15))
++		DIAG_FAIL();
+ 
+-	if (!values_close(c[1], MB(21), 20))
+-		goto cleanup;
++	if (!values_close_report(c[1], MB(21), 20))
++		DIAG_FAIL();
+ 
+ 	if (c[3] != 0)
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	rc = cg_run(parent[2], alloc_anon, (void *)MB(170));
+ 	if (min && !rc)
+-		goto cleanup;
++		DIAG_FAIL();
+ 	else if (!min && rc) {
+ 		fprintf(stderr,
+ 			"memory.low prevents from allocating anon memory\n");
+-		goto cleanup;
++		DIAG_FAIL();
+ 	}
+ 
+ 	current = min ? MB(50) : MB(30);
+-	if (!values_close(cg_read_long(parent[1], "memory.current"), current, 3))
+-		goto cleanup;
++	if (!values_close_report(cg_read_long(parent[1], "memory.current"), current, 3))
++		DIAG_FAIL();
+ 
+ 	if (!reclaim_until(children[0], MB(10)))
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	if (min) {
+ 		ret = KSFT_PASS;
+@@ -619,13 +628,13 @@
+ 		low = cg_read_key_long(children[i], "memory.events", "low ");
+ 
+ 		if (oom)
+-			goto cleanup;
++			DIAG_FAIL();
+ 		if (i == ignore_low_events_index)
+ 			continue;
+ 		if (i <= no_low_events_index && low <= 0)
+-			goto cleanup;
++			DIAG_FAIL();
+ 		if (i > no_low_events_index && low)
+-			goto cleanup;
++			DIAG_FAIL();
+ 
+ 	}
+ 
+@@ -678,11 +687,11 @@
+ 		return -1;
+ 
+ 	if (alloc_pagecache(fd, size))
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	current = cg_read_long(cgroup, "memory.current");
+-	if (!values_close(current, MB(30), 5))
+-		goto cleanup;
++	if (!values_close_report(current, MB(30), 5))
++		DIAG_FAIL();
+ 
+ 	ret = 0;
+ 
+@@ -705,32 +714,32 @@
+ 
+ 	memcg = cg_name(root, "memcg_test");
+ 	if (!memcg)
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	if (cg_create(memcg))
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	if (cg_read_strcmp(memcg, "memory.high", "max\n"))
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	if (cg_write(memcg, "memory.swap.max", "0"))
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	if (cg_write(memcg, "memory.high", "30M"))
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	if (cg_run(memcg, alloc_anon, (void *)MB(31)))
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	if (!cg_run(memcg, alloc_pagecache_50M_check, NULL))
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	if (cg_run(memcg, alloc_pagecache_max_30M, NULL))
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	high = cg_read_key_long(memcg, "memory.events", "high ");
+ 	if (high <= 0)
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	ret = KSFT_PASS;
+ 
+@@ -769,42 +778,42 @@
+ 
+ 	memcg = cg_name(root, "memcg_test");
+ 	if (!memcg)
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	if (cg_create(memcg))
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	pre_high = cg_read_key_long(memcg, "memory.events", "high ");
+ 	pre_max = cg_read_key_long(memcg, "memory.events", "max ");
+ 	if (pre_high < 0 || pre_max < 0)
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	if (cg_write(memcg, "memory.swap.max", "0"))
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	if (cg_write(memcg, "memory.high", "30M"))
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	if (cg_write(memcg, "memory.max", "140M"))
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	fd = memcg_prepare_for_wait(memcg);
+ 	if (fd < 0)
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	pid = cg_run_nowait(memcg, alloc_anon_mlock, (void *)MB(200));
+ 	if (pid < 0)
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	cg_wait_for(fd);
+ 
+ 	post_high = cg_read_key_long(memcg, "memory.events", "high ");
+ 	post_max = cg_read_key_long(memcg, "memory.events", "max ");
+ 	if (post_high < 0 || post_max < 0)
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	if (pre_high == post_high || pre_max != post_max)
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	ret = KSFT_PASS;
+ 
+@@ -830,34 +839,34 @@
+ 
+ 	memcg = cg_name(root, "memcg_test");
+ 	if (!memcg)
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	if (cg_create(memcg))
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	if (cg_read_strcmp(memcg, "memory.max", "max\n"))
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	if (cg_write(memcg, "memory.swap.max", "0"))
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	if (cg_write(memcg, "memory.max", "30M"))
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	/* Should be killed by OOM killer */
+ 	if (!cg_run(memcg, alloc_anon, (void *)MB(100)))
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	if (cg_run(memcg, alloc_pagecache_max_30M, NULL))
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	current = cg_read_long(memcg, "memory.current");
+ 	if (current > MB(30) || !current)
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	max = cg_read_key_long(memcg, "memory.events", "max ");
+ 	if (max <= 0)
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	ret = KSFT_PASS;
+ 
+@@ -893,7 +902,7 @@
+ 	for (retries = 5; retries > 0; retries--) {
+ 		current = cg_read_long(memcg, "memory.current");
+ 
+-		if (current < goal || values_close(current, goal, 3))
++		if (current < goal || values_close_report(current, goal, 3))
+ 			break;
+ 		/* Did memory.reclaim return 0 incorrectly? */
+ 		else if (reclaimed)
+@@ -924,18 +933,18 @@
+ 
+ 	memcg = cg_name(root, "memcg_test");
+ 	if (!memcg)
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	if (cg_create(memcg))
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	current = cg_read_long(memcg, "memory.current");
+ 	if (current != 0)
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	fd = get_temp_fd();
+ 	if (fd < 0)
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	cg_run_nowait(memcg, alloc_pagecache_50M_noexit, (void *)(long)fd);
+ 
+@@ -954,7 +963,7 @@
+ 	 * retries).
+ 	 */
+ 	retries = 5;
+-	while (!values_close(cg_read_long(memcg, "memory.current"),
++	while (!values_close_report(cg_read_long(memcg, "memory.current"),
+ 			    expected_usage, 10)) {
+ 		if (retries--) {
+ 			sleep(1);
+@@ -963,7 +972,7 @@
+ 			fprintf(stderr,
+ 				"failed to allocate %ld for memcg reclaim test\n",
+ 				expected_usage);
+-			goto cleanup;
++			DIAG_FAIL();
+ 		}
+ 	}
+ 
+@@ -972,7 +981,7 @@
+ 	 * and file if swap is enabled.
+ 	 */
+ 	if (!reclaim_until(memcg, MB(30)))
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	ret = KSFT_PASS;
+ cleanup:
+@@ -1001,13 +1010,13 @@
+ 		*ptr = 0;
+ 
+ 	mem_current = cg_read_long(cgroup, "memory.current");
+-	if (!mem_current || !values_close(mem_current, mem_max, 3))
+-		goto cleanup;
++	if (!mem_current || !values_close_report(mem_current, mem_max, 3))
++		DIAG_FAIL();
+ 
+ 	swap_current = cg_read_long(cgroup, "memory.swap.current");
+ 	if (!swap_current ||
+-	    !values_close(mem_current + swap_current, size, 3))
+-		goto cleanup;
++	    !values_close_report(mem_current + swap_current, size, 3))
++		DIAG_FAIL();
+ 
+ 	ret = 0;
+ cleanup:
+@@ -1036,10 +1045,10 @@
+ 
+ 	memcg = cg_name(root, "memcg_test");
+ 	if (!memcg)
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	if (cg_create(memcg))
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	if (cg_read_long(memcg, "memory.swap.current")) {
+ 		ret = KSFT_SKIP;
+@@ -1061,7 +1070,7 @@
+ 	 * place. (by checking the writable bit on the file's st_mode)
+ 	 */
+ 	if (fstat(swap_peak_fd, &ss))
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	if ((ss.st_mode & S_IWUSR) == 0) {
+ 		ret = KSFT_SKIP;
+@@ -1071,73 +1080,73 @@
+ 	mem_peak_fd = cg_open(memcg, "memory.peak", O_RDWR | O_APPEND | O_CLOEXEC);
+ 
+ 	if (mem_peak_fd == -1)
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	if (cg_read_long(memcg, "memory.swap.peak"))
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	if (cg_read_long_fd(swap_peak_fd))
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	/* switch the swap and mem fds into local-peak tracking mode*/
+ 	int peak_reset = write(swap_peak_fd, reset_string, sizeof(reset_string));
+ 
+ 	if (peak_reset != sizeof(reset_string))
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	if (cg_read_long_fd(swap_peak_fd))
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	if (cg_read_long(memcg, "memory.peak"))
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	if (cg_read_long_fd(mem_peak_fd))
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	peak_reset = write(mem_peak_fd, reset_string, sizeof(reset_string));
+ 	if (peak_reset != sizeof(reset_string))
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	if (cg_read_long_fd(mem_peak_fd))
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	if (cg_read_strcmp(memcg, "memory.max", "max\n"))
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	if (cg_read_strcmp(memcg, "memory.swap.max", "max\n"))
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	if (cg_write(memcg, "memory.swap.max", "30M"))
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	if (cg_write(memcg, "memory.max", "30M"))
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	/* Should be killed by OOM killer */
+ 	if (!cg_run(memcg, alloc_anon, (void *)MB(100)))
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	if (cg_read_key_long(memcg, "memory.events", "oom ") != 1)
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	if (cg_read_key_long(memcg, "memory.events", "oom_kill ") != 1)
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	peak = cg_read_long(memcg, "memory.peak");
+ 	if (peak < MB(29))
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	peak = cg_read_long(memcg, "memory.swap.peak");
+ 	if (peak < MB(29))
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	peak = cg_read_long_fd(mem_peak_fd);
+ 	if (peak < MB(29))
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	peak = cg_read_long_fd(swap_peak_fd);
+ 	if (peak < MB(29))
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	/*
+ 	 * open, reset and close the peak swap on another FD to make sure
+@@ -1145,24 +1154,24 @@
+ 	 */
+ 	peak_reset = cg_write(memcg, "memory.swap.peak", (char *)reset_string);
+ 	if (peak_reset)
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	peak_reset = cg_write(memcg, "memory.peak", (char *)reset_string);
+ 	if (peak_reset)
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	/* actually reset on the fds */
+ 	peak_reset = write(swap_peak_fd, reset_string, sizeof(reset_string));
+ 	if (peak_reset != sizeof(reset_string))
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	peak_reset = write(mem_peak_fd, reset_string, sizeof(reset_string));
+ 	if (peak_reset != sizeof(reset_string))
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	peak = cg_read_long_fd(swap_peak_fd);
+ 	if (peak > MB(10))
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	/*
+ 	 * The cgroup is now empty, but there may be a page or two associated
+@@ -1170,36 +1179,36 @@
+ 	 */
+ 	peak = cg_read_long_fd(mem_peak_fd);
+ 	if (peak > MB(1))
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	if (cg_read_long(memcg, "memory.peak") < MB(29))
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	if (cg_read_long(memcg, "memory.swap.peak") < MB(29))
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	if (cg_run(memcg, alloc_anon_50M_check_swap, (void *)MB(30)))
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	max = cg_read_key_long(memcg, "memory.events", "max ");
+ 	if (max <= 0)
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	peak = cg_read_long(memcg, "memory.peak");
+ 	if (peak < MB(29))
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	peak = cg_read_long(memcg, "memory.swap.peak");
+ 	if (peak < MB(29))
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	peak = cg_read_long_fd(mem_peak_fd);
+ 	if (peak < MB(29))
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	peak = cg_read_long_fd(swap_peak_fd);
+ 	if (peak < MB(19))
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	ret = KSFT_PASS;
+ 
+@@ -1226,28 +1235,28 @@
+ 
+ 	memcg = cg_name(root, "memcg_test");
+ 	if (!memcg)
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	if (cg_create(memcg))
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	if (cg_write(memcg, "memory.max", "30M"))
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	if (cg_write(memcg, "memory.swap.max", "0"))
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	if (!cg_run(memcg, alloc_anon, (void *)MB(100)))
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	if (cg_read_strcmp(memcg, "cgroup.procs", ""))
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	if (cg_read_key_long(memcg, "memory.events", "oom ") != 1)
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	if (cg_read_key_long(memcg, "memory.events", "oom_kill ") != 1)
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	ret = KSFT_PASS;
+ 
+@@ -1285,25 +1294,25 @@
+ 	}
+ 
+ 	if (setsockopt(sk, SOL_SOCKET, SO_REUSEADDR, &yes, sizeof(yes)) < 0)
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	if (bind(sk, (struct sockaddr *)&saddr, slen)) {
+ 		write(ctl_fd, &errno, sizeof(errno));
+-		goto cleanup;
++		DIAG_FAIL();
+ 	}
+ 
+ 	if (listen(sk, 1))
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	ret = 0;
+ 	if (write(ctl_fd, &ret, sizeof(ret)) != sizeof(ret)) {
+ 		ret = -1;
+-		goto cleanup;
++		DIAG_FAIL();
+ 	}
+ 
+ 	client_sk = accept(sk, NULL, NULL);
+ 	if (client_sk < 0)
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	ret = -1;
+ 	for (;;) {
+@@ -1361,7 +1370,7 @@
+ 			goto close_sk;
+ 
+ 		/* exclude the memory not related to socket connection */
+-		if (values_close(current - allocated, sock, 10)) {
++		if (values_close_report(current - allocated, sock, 10)) {
+ 			ret = KSFT_PASS;
+ 			break;
+ 		}
+@@ -1390,26 +1399,26 @@
+ 
+ 	memcg = cg_name(root, "memcg_test");
+ 	if (!memcg)
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	if (cg_create(memcg))
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	while (bind_retries--) {
+ 		struct tcp_server_args args;
+ 
+ 		if (pipe(args.ctl))
+-			goto cleanup;
++			DIAG_FAIL();
+ 
+ 		port = args.port = 1000 + rand() % 60000;
+ 
+ 		pid = cg_run_nowait(memcg, tcp_server, &args);
+ 		if (pid < 0)
+-			goto cleanup;
++			DIAG_FAIL();
+ 
+ 		close(args.ctl[1]);
+ 		if (read(args.ctl[0], &err, sizeof(err)) != sizeof(err))
+-			goto cleanup;
++			DIAG_FAIL();
+ 		close(args.ctl[0]);
+ 
+ 		/* Skip if address family not supported by protocol */
+@@ -1421,7 +1430,7 @@
+ 		if (!err)
+ 			break;
+ 		if (err != EADDRINUSE)
+-			goto cleanup;
++			DIAG_FAIL();
+ 
+ 		waitpid(pid, NULL, 0);
+ 	}
+@@ -1432,17 +1441,17 @@
+ 	}
+ 
+ 	if (tcp_client(memcg, port) != KSFT_PASS)
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	waitpid(pid, &err, 0);
+ 	if (WEXITSTATUS(err))
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	if (cg_read_long(memcg, "memory.current") < 0)
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	if (cg_read_key_long(memcg, "memory.stat", "sock "))
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	ret = KSFT_PASS;
+ 
+@@ -1469,37 +1478,37 @@
+ 	child = cg_name(root, "memcg_test_0/memcg_test_1");
+ 
+ 	if (!parent || !child)
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	if (cg_create(parent))
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	if (cg_create(child))
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	if (cg_write(parent, "cgroup.subtree_control", "+memory"))
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	if (cg_write(child, "memory.max", "50M"))
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	if (cg_write(child, "memory.swap.max", "0"))
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	if (cg_write(child, "memory.oom.group", "1"))
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	cg_run_nowait(parent, alloc_anon_noexit, (void *) MB(60));
+ 	cg_run_nowait(child, alloc_anon_noexit, (void *) MB(1));
+ 	cg_run_nowait(child, alloc_anon_noexit, (void *) MB(1));
+ 	if (!cg_run(child, alloc_anon, (void *)MB(100)))
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	if (cg_test_proc_killed(child))
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	if (cg_read_key_long(child, "memory.events", "oom_kill ") <= 0)
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	parent_oom_events = cg_read_key_long(
+ 			parent, "memory.events", "oom_kill ");
+@@ -1509,9 +1518,9 @@
+ 	 * have observed any events.
+ 	 */
+ 	if (has_localevents && parent_oom_events != 0)
+-		goto cleanup;
++		DIAG_FAIL();
+ 	else if (!has_localevents && parent_oom_events <= 0)
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	ret = KSFT_PASS;
+ 
+@@ -1540,34 +1549,34 @@
+ 	child = cg_name(root, "memcg_test_0/memcg_test_1");
+ 
+ 	if (!parent || !child)
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	if (cg_create(parent))
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	if (cg_create(child))
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	if (cg_write(parent, "memory.max", "80M"))
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	if (cg_write(parent, "memory.swap.max", "0"))
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	if (cg_write(parent, "memory.oom.group", "1"))
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	cg_run_nowait(parent, alloc_anon_noexit, (void *) MB(60));
+ 	cg_run_nowait(child, alloc_anon_noexit, (void *) MB(1));
+ 	cg_run_nowait(child, alloc_anon_noexit, (void *) MB(1));
+ 
+ 	if (!cg_run(child, alloc_anon, (void *)MB(100)))
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	if (cg_test_proc_killed(child))
+-		goto cleanup;
++		DIAG_FAIL();
+ 	if (cg_test_proc_killed(parent))
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	ret = KSFT_PASS;
+ 
+@@ -1596,33 +1605,33 @@
+ 	memcg = cg_name(root, "memcg_test_0");
+ 
+ 	if (!memcg)
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	if (cg_create(memcg))
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	if (cg_write(memcg, "memory.max", "50M"))
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	if (cg_write(memcg, "memory.swap.max", "0"))
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	if (cg_write(memcg, "memory.oom.group", "1"))
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	safe_pid = cg_run_nowait(memcg, alloc_anon_noexit, (void *) MB(1));
+ 	if (set_oom_adj_score(safe_pid, OOM_SCORE_ADJ_MIN))
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	cg_run_nowait(memcg, alloc_anon_noexit, (void *) MB(1));
+ 	if (!cg_run(memcg, alloc_anon, (void *)MB(100)))
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	if (cg_read_key_long(memcg, "memory.events", "oom_kill ") != 3)
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	if (kill(safe_pid, SIGKILL))
+-		goto cleanup;
++		DIAG_FAIL();
+ 
+ 	ret = KSFT_PASS;
+ 

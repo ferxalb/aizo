@@ -1,0 +1,26 @@
+{
+ "stamp": "20261209T224506Z",
+ "accel": "tcg",
+ "runs_per_config": 5,
+ "preliminary": true,
+ "host": "Linux-6.18.44-fc-v1422-x86_64-with-glibc2.39",
+ "cpu_count": 4,
+ "qemu": "QEMU emulator version 8.2.2 (Debian 1:8.2.2+ds-0ubuntu1.20)",
+ "idle_s": 8,
+ "phase_s": 6,
+ "artifacts": {
+  "artifacts/bzImage-min": "dcb4def06f196c43d8335c6e848dd694a27056b7a0368550f384335bf5b374f3",
+  "artifacts/initramfs-gfx.cpio.zst": "ab3025bd790af81ba9db641ce14a4c6c0fdb90acb64f4c81e679d086d0a77c7b"
+ },
+ "sizes": {
+  "artifacts/bzImage-min": 4125696,
+  "artifacts/initramfs-min.cpio.zst": 1097837,
+  "artifacts/initramfs-gfx-overlay.cpio.zst": 384645,
+  "artifacts/initramfs-gfx.cpio.zst": 1482482
+ },
+ "loadavg_start": [
+  0.8544921875,
+  1.91845703125,
+  2.31591796875
+ ]
+}

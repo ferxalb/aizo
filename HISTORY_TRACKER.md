@@ -69,6 +69,48 @@ Rust-for-Linux (blocked: no `bindgen`/`rust-src`); persistence on disk, networki
 Run full suite + benchmarks on the Intel iMac with HVF; root-cause memcontrol; virtio-blk persistence and `switch_root` Space roots;
 DRM/Wayland graphical profile; capability tokens + host policy engine skeleton.
 
+## Milestone 001.1 + 002 — Core hardening; first interactive desktop
+- Date 2026-12-09 / branch `claude/jolly-bell-bvn7b6` (commits `9266b19`, `e8c6203`, + tracker update) / environment: Linux cloud VM, Intel Xeon 4 vCPU, QEMU 8.2.2 **TCG only** (no KVM/HVF).
+- **Closure status: CLOSED WITH OPEN ITEMS (closure accepted by the project owner, 2026-12-09).** M002 completion criteria (real graphics, real input, >=1 graphical app, real telemetry) are met under TCG only. M001.1 is closed for the memcontrol RCA, test root, HVF procedure and cpu.max diagnosis; it is NOT fully closed for reproducibility, freezer and hardware confirmation (see Open).
+
+### Integrated
+memcontrol RCA + separate ext4 test root (`scripts/testroot.sh`), selftest diagnostics patch, single-variable kernel experiments (`kernel/experiments/`), ADR 0011-0013, `aizo hvf-check` + `tests/hvf/smoke.sh`, AiZO Shell (raw DRM/KMS, evdev, software raster), AiZO Pulse v0, `aizo.services=` init supervision, gfx overlay initramfs, QMP graphical tests, gfx benchmark + report scripts, Makefile (restored).
+
+### Key results (all TCG; 5-10 runs = preliminary)
+- 12 memcontrol failures explained: 9 swap files absent (SWAP=n), 1 tmpfs page cache, 1 selftest `is_swap_enabled()` bug, 1 missing lo + /etc/hosts. No kernel defect found. min/low residual flakiness = shared-fd race in test (same on upstream-config kernel).
+- cpu.max: selftest `get_config_hz()` falls back to 1000 without /proc/config.gz; with IKCONFIG max 5/5, nested 4/5.
+- Desktop: first frame ~2.9 s guest uptime (1024x768), 5 resolutions + 5 boot cycles pass, 128 MiB guest boots desktop 5/5, Pulse overhead not measurable at n=5. Details: `docs/m001.1-report.md`, `docs/m002-report.md`.
+
+### Errors found and fixed (process and tooling)
+- M001 never committed its Makefile (bare `Makefile` rule in .gitignore) -> negation added, Makefile recreated.
+- Kernel variant UPROBES silently dropped (needs PERF_EVENTS+FTRACE+UPROBE_EVENTS); caught because the bzImage was byte-identical to min.
+- testroot: `ln -sf busybox bin/busybox` overwrote the real binary (ELOOP); missing /mnt, landlock helper binaries, /etc/hosts; audit test regex needed original binary basenames.
+- Diagnostic macro recursion in selftest patch; PASS/SKIP exits wrongly reported as failures -> fixed.
+- gfx tests: wrong event regexes, ready-line read race, stale gfx overlay after rebuilding binaries (must rerun `scripts/initramfs-gfx.sh`).
+- `cargo fmt` reflow broke scripted patches silently (fixed manually).
+- Benchmark methodology: first smoke run discarded (kernel build running concurrently; idle window polluted by interactive probe; no per-phase guest CPU) -> idle/active runs split, guest CPU counters added.
+- Incomplete experiment: E3t tmpfs+swap hung with memcg OOM kills; killed and recorded as incomplete, not a result.
+- Invalid idle baseline: console-profile boot without virtio-serial agent port reported AIZO_NOT_READY; discarded, idle CPU left unexplained.
+- First commit included a stray `.pyc`; removed in follow-up commit (still in history of `9266b19`).
+
+### Corrections to earlier records
+M001 "cpu.max flaky under TCG" was wrong (deterministic 5/5 failure, HZ-fallback cause). M001 `baseline` kernel lacks CONFIG_CFS_BANDWIDTH, so it is not capability-equivalent. M001 "memcontrol unresolved/initramfs page cache" superseded by the RCA. M001 numbers are not overwritten.
+
+### Not verified / open
+- HVF/KVM execution (host BLOCKED, verified) and hardware re-run of memcg min/low, cpu.max nested, freezer.
+- Freezer ptrace/stopped intermittency: cause not isolated.
+- Initramfs reproducibility: rebuilt `initramfs-min` d2aa5d10 != M001 37b081a1, not investigated; second-dir Rust build, second Buildroot build, repro-check extension not done.
+- Production rootfs not rebuilt with new `aizo-init`; boot/isolation/negative suites not re-run after the change (Rust fmt/clippy/51 tests pass).
+- Profile B (labwc/wlroots) and C (Smithay) not evaluated -> ADR 0012 provisional; `make kernel-gfx` target not implemented.
+- Idle ~16% of one core under TCG unexplained; file_browse/render phases saturate guest CPU, not profiled; 1600x900 frame-time outlier unexplained; <30 runs.
+- Runtime resolution change inside the guest not tested (boot-time mode only).
+
+### Evidence
+`docs/m001.1-memcontrol-rca.md`, `docs/m001.1-report.md`, `docs/m002-report.md`, `docs/hvf-smoke-procedure.md`, ADR 0011-0013, `tests/kernel/{memcg,ksft}/`, `benchmarks/results/20261209T224506Z-gfx/`, `docs/screenshots/m002/`.
+
+### Next
+Run on the Intel iMac with HVF (`tests/hvf/smoke.sh`, then ksft + gfx bench); investigate initramfs hash drift; rebuild production rootfs and re-run regression suites; evaluate Profile B/C; profile shell CPU in file/render phases.
+
 ---
 <!-- Template for next entry:
 ## Milestone NNN — Title

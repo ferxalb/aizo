@@ -1,0 +1,3 @@
+# M001.1 experiment: single variable vs min -> expose /proc/config.gz so selftests get_config_hz() reads the real HZ (250) instead of its fallback 1000
+CONFIG_IKCONFIG=y
+CONFIG_IKCONFIG_PROC=y

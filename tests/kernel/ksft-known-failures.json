@@ -1,25 +1,25 @@
 {
  "cgroup.test_cpu": {
-  "test_cpucg_max": "flaky:cpu.max accuracy tolerance under TCG emulation (actual_error 14% vs 10% limit)",
-  "test_cpucg_max_nested": "flaky:cpu.max accuracy tolerance under TCG emulation (actual_error 14% vs 10% limit)"
+  "test_cpucg_max": "test-env:selftest get_config_hz() falls back to 1000 without /proc/config.gz (kernel HZ=250); with CONFIG_IKCONFIG_PROC passes 5/5 (tests/kernel/ksft/T-cpu-ikconfig-smp2-*). NOT flaky: failed 5/5 at smp1/2/4 before",
+  "test_cpucg_max_nested": "test-env+marginal:same HZ-fallback cause; with IKCONFIG 4/5 pass, 1 miss at 11.5% vs 10% tolerance under TCG; hardware re-check outstanding"
  },
  "cgroup.test_freezer": {
-  "test_cgfreezer_ptrace": "flaky:ptrace/stopped tests vary between runs (2 fails, then 1)",
-  "test_cgfreezer_stopped": "flaky:ptrace/stopped tests vary between runs (2 fails, then 1)"
+  "test_cgfreezer_ptrace": "unresolved:passes 5/5 at smp1/2, 2/5 at smp4 under TCG; cause not isolated",
+  "test_cgfreezer_stopped": "unresolved:passes isolated 5/5 (smp1/2/4) but failed in both full-suite runs; order/timing dependent"
  },
  "cgroup.test_memcontrol": {
-  "test_memcg_current_peak": "unresolved:fails with 512M and 1G guests; suspected initramfs(ramfs) page-cache semantics, to investigate",
-  "test_memcg_min": "unresolved:fails with 512M and 1G guests; suspected initramfs(ramfs) page-cache semantics, to investigate",
-  "test_memcg_low": "unresolved:fails with 512M and 1G guests; suspected initramfs(ramfs) page-cache semantics, to investigate",
-  "test_memcg_high": "unresolved:fails with 512M and 1G guests; suspected initramfs(ramfs) page-cache semantics, to investigate",
-  "test_memcg_high_sync": "unresolved:fails with 512M and 1G guests; suspected initramfs(ramfs) page-cache semantics, to investigate",
-  "test_memcg_max": "unresolved:fails with 512M and 1G guests; suspected initramfs(ramfs) page-cache semantics, to investigate",
-  "test_memcg_reclaim": "unresolved:fails with 512M and 1G guests; suspected initramfs(ramfs) page-cache semantics, to investigate",
-  "test_memcg_oom_events": "unresolved:fails with 512M and 1G guests; suspected initramfs(ramfs) page-cache semantics, to investigate",
-  "test_memcg_sock": "unresolved:fails with 512M and 1G guests; suspected initramfs(ramfs) page-cache semantics, to investigate",
-  "test_memcg_oom_group_leaf_events": "unresolved:fails with 512M and 1G guests; suspected initramfs(ramfs) page-cache semantics, to investigate",
-  "test_memcg_oom_group_parent_events": "unresolved:fails with 512M and 1G guests; suspected initramfs(ramfs) page-cache semantics, to investigate",
-  "test_memcg_oom_group_score_events": "unresolved:fails with 512M and 1G guests; suspected initramfs(ramfs) page-cache semantics, to investigate"
+  "test_memcg_current_peak": "test-env:tmpfs (initramfs root) sparse read does not populate page cache; passes on ext4 cwd (tests/kernel/memcg/E1*)",
+  "test_memcg_min": "test-env:selftest writes memory.swap.max which exists only with CONFIG_SWAP=y (AiZO min: SWAP=n); see docs/m001.1-memcontrol-rca.md",
+  "test_memcg_low": "test-env:selftest writes memory.swap.max which exists only with CONFIG_SWAP=y (AiZO min: SWAP=n); see docs/m001.1-memcontrol-rca.md",
+  "test_memcg_high": "test-env:selftest writes memory.swap.max which exists only with CONFIG_SWAP=y (AiZO min: SWAP=n); see docs/m001.1-memcontrol-rca.md",
+  "test_memcg_high_sync": "test-env:selftest writes memory.swap.max which exists only with CONFIG_SWAP=y (AiZO min: SWAP=n); see docs/m001.1-memcontrol-rca.md",
+  "test_memcg_max": "test-env:selftest writes memory.swap.max which exists only with CONFIG_SWAP=y (AiZO min: SWAP=n); see docs/m001.1-memcontrol-rca.md",
+  "test_memcg_reclaim": "selftest-bug:is_swap_enabled() returns -1 without /proc/swaps and is used as boolean; passes with CONFIG_SWAP=y",
+  "test_memcg_oom_events": "test-env:selftest writes memory.swap.max which exists only with CONFIG_SWAP=y (AiZO min: SWAP=n); see docs/m001.1-memcontrol-rca.md",
+  "test_memcg_sock": "test-env:needs lo up and /etc/hosts for getaddrinfo(localhost); passes in ext4 test root",
+  "test_memcg_oom_group_leaf_events": "test-env:selftest writes memory.swap.max which exists only with CONFIG_SWAP=y (AiZO min: SWAP=n); see docs/m001.1-memcontrol-rca.md",
+  "test_memcg_oom_group_parent_events": "test-env:selftest writes memory.swap.max which exists only with CONFIG_SWAP=y (AiZO min: SWAP=n); see docs/m001.1-memcontrol-rca.md",
+  "test_memcg_oom_group_score_events": "test-env:selftest writes memory.swap.max which exists only with CONFIG_SWAP=y (AiZO min: SWAP=n); see docs/m001.1-memcontrol-rca.md"
  },
  "landlock.base_test": {
   "global.cred_transfer": "config-absent:KEYS (keyctl; not needed by AiZO M001)"
