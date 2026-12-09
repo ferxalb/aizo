@@ -1,0 +1,7 @@
+***
+*** Rust bindings generator 'bindgen' could not be found.
+***
+***
+*** Please see Documentation/rust/quick-start.rst for details
+*** on how to set up the Rust support.
+***

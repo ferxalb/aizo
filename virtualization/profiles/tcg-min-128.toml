@@ -1,0 +1,17 @@
+# Functional (emulated) profile: portable CI / hosts without KVM or HVF. NOT for performance claims.
+[vm]
+name = "tcg-min"
+memory_mib = 128
+vcpus = 1
+accel = "tcg"
+allow_emulation = true
+kernel = "artifacts/bzImage-min"
+initrd = "artifacts/initramfs-min.cpio.zst"
+init = "busybox"
+cmdline_extra = "quiet"
+[devices]
+graphics = false
+network = false
+[timeouts]
+boot_secs = 90
+shutdown_secs = 20

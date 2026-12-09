@@ -1,0 +1,11 @@
+# Layer 5 - graphics foundation: virtio-gpu DRM/KMS with fbdev emulation (/dev/fb0), software rendering in guest.
+CONFIG_MMU=y
+CONFIG_DRM=y
+CONFIG_DRM_KMS_HELPER=y
+CONFIG_DRM_VIRTIO_GPU=y
+CONFIG_DRM_VIRTIO_GPU_KMS=y
+CONFIG_DRM_FBDEV_EMULATION=y
+CONFIG_FB=y
+CONFIG_FB_DEVICE=y
+CONFIG_DRM_SIMPLEDRM=n
+CONFIG_VT=n

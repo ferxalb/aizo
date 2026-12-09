@@ -1,0 +1,6 @@
+# BusyBox init: baseline PID 1 (Milestone 001 reference). AiZO Init is selected with rdinit=/sbin/aizo-init.
+::sysinit:/etc/init.d/rcS
+::respawn:/sbin/aizo-guest-agent
+ttyS0::askfirst:-/bin/sh
+::ctrlaltdel:/sbin/reboot
+::shutdown:/etc/init.d/rcK

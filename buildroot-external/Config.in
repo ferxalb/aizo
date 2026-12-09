@@ -1,0 +1,1 @@
+source "$BR2_EXTERNAL_AIZO_PATH/package/Config.in"
