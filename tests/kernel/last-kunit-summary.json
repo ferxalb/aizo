@@ -1,0 +1,24 @@
+{
+  "by_depth(1=suite,2=case,3+=param)": {
+    "1": {
+      "ok": 25,
+      "not_ok": 0,
+      "skipped": 0,
+      "failed_names": []
+    },
+    "2": {
+      "ok": 340,
+      "not_ok": 0,
+      "skipped": 5,
+      "failed_names": []
+    },
+    "3": {
+      "ok": 37,
+      "not_ok": 0,
+      "skipped": 0,
+      "failed_names": []
+    }
+  },
+  "kunit_configs_built": 22,
+  "unavailable_configs": []
+}

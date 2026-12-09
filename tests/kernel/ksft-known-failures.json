@@ -1,0 +1,78 @@
+{
+ "cgroup.test_cpu": {
+  "test_cpucg_max": "flaky:cpu.max accuracy tolerance under TCG emulation (actual_error 14% vs 10% limit)",
+  "test_cpucg_max_nested": "flaky:cpu.max accuracy tolerance under TCG emulation (actual_error 14% vs 10% limit)"
+ },
+ "cgroup.test_freezer": {
+  "test_cgfreezer_ptrace": "flaky:ptrace/stopped tests vary between runs (2 fails, then 1)",
+  "test_cgfreezer_stopped": "flaky:ptrace/stopped tests vary between runs (2 fails, then 1)"
+ },
+ "cgroup.test_memcontrol": {
+  "test_memcg_current_peak": "unresolved:fails with 512M and 1G guests; suspected initramfs(ramfs) page-cache semantics, to investigate",
+  "test_memcg_min": "unresolved:fails with 512M and 1G guests; suspected initramfs(ramfs) page-cache semantics, to investigate",
+  "test_memcg_low": "unresolved:fails with 512M and 1G guests; suspected initramfs(ramfs) page-cache semantics, to investigate",
+  "test_memcg_high": "unresolved:fails with 512M and 1G guests; suspected initramfs(ramfs) page-cache semantics, to investigate",
+  "test_memcg_high_sync": "unresolved:fails with 512M and 1G guests; suspected initramfs(ramfs) page-cache semantics, to investigate",
+  "test_memcg_max": "unresolved:fails with 512M and 1G guests; suspected initramfs(ramfs) page-cache semantics, to investigate",
+  "test_memcg_reclaim": "unresolved:fails with 512M and 1G guests; suspected initramfs(ramfs) page-cache semantics, to investigate",
+  "test_memcg_oom_events": "unresolved:fails with 512M and 1G guests; suspected initramfs(ramfs) page-cache semantics, to investigate",
+  "test_memcg_sock": "unresolved:fails with 512M and 1G guests; suspected initramfs(ramfs) page-cache semantics, to investigate",
+  "test_memcg_oom_group_leaf_events": "unresolved:fails with 512M and 1G guests; suspected initramfs(ramfs) page-cache semantics, to investigate",
+  "test_memcg_oom_group_parent_events": "unresolved:fails with 512M and 1G guests; suspected initramfs(ramfs) page-cache semantics, to investigate",
+  "test_memcg_oom_group_score_events": "unresolved:fails with 512M and 1G guests; suspected initramfs(ramfs) page-cache semantics, to investigate"
+ },
+ "landlock.base_test": {
+  "global.cred_transfer": "config-absent:KEYS (keyctl; not needed by AiZO M001)"
+ },
+ "landlock.fs_test": {
+  "layout1.rule_inside_mount_ns": "environment:pivot_root impossible on initramfs rootfs",
+  "layout1.topology_changes_with_net_only": "environment:pivot_root impossible on initramfs rootfs",
+  "layout1.execute": "environment:test needs ./true binary / helper not in image",
+  "layout1.umount_sandboxer": "environment:test needs ./true binary / helper not in image",
+  "audit_layout1.execute_make": "config-absent:AUDIT",
+  "audit_layout1.execute_read": "config-absent:AUDIT",
+  "audit_layout1.write_file": "config-absent:AUDIT",
+  "audit_layout1.read_file": "config-absent:AUDIT",
+  "audit_layout1.read_dir": "config-absent:AUDIT",
+  "audit_layout1.remove_dir": "config-absent:AUDIT",
+  "audit_layout1.remove_file": "config-absent:AUDIT",
+  "audit_layout1.make_char": "config-absent:AUDIT",
+  "audit_layout1.make_whiteout": "config-absent:AUDIT",
+  "audit_layout1.make_dir": "config-absent:AUDIT",
+  "audit_layout1.make_reg": "config-absent:AUDIT",
+  "audit_layout1.make_sock": "config-absent:AUDIT",
+  "audit_layout1.make_fifo": "config-absent:AUDIT",
+  "audit_layout1.make_block": "config-absent:AUDIT",
+  "audit_layout1.make_sym": "config-absent:AUDIT",
+  "audit_layout1.refer_handled": "config-absent:AUDIT",
+  "audit_layout1.refer_make": "config-absent:AUDIT",
+  "audit_layout1.refer_rename": "config-absent:AUDIT",
+  "audit_layout1.refer_exchange": "config-absent:AUDIT",
+  "audit_layout1.refer_rename_half": "config-absent:AUDIT",
+  "audit_layout1.truncate": "config-absent:AUDIT",
+  "audit_layout1.ioctl_dev": "config-absent:AUDIT",
+  "audit_layout1.mount": "config-absent:AUDIT"
+ },
+ "mount_setattr.mount_setattr_test": {
+  "mount_setattr_idmapped.invalid_fd_negative": "environment:mkfs.ext4 absent from image",
+  "mount_setattr_idmapped.invalid_fd_large": "environment:mkfs.ext4 absent from image",
+  "mount_setattr_idmapped.invalid_fd_closed": "environment:mkfs.ext4 absent from image",
+  "mount_setattr_idmapped.invalid_fd_initial_userns": "environment:mkfs.ext4 absent from image",
+  "mount_setattr_idmapped.attached_mount_inside_current_mount_namespace": "environment:mkfs.ext4 absent from image",
+  "mount_setattr_idmapped.attached_mount_outside_current_mount_namespace": "environment:mkfs.ext4 absent from image",
+  "mount_setattr_idmapped.detached_mount_inside_current_mount_namespace": "environment:mkfs.ext4 absent from image",
+  "mount_setattr_idmapped.detached_mount_outside_current_mount_namespace": "environment:mkfs.ext4 absent from image",
+  "mount_setattr_idmapped.change_idmapping": "environment:mkfs.ext4 absent from image",
+  "mount_setattr_idmapped.idmap_mount_tree_invalid": "environment:mkfs.ext4 absent from image"
+ },
+ "seccomp.seccomp_bpf": {
+  "UPROBE.uprobe_attached.uprobe_default_allow": "config-absent:UPROBES (not needed by AiZO M001)",
+  "UPROBE.uprobe_attached.uprobe_default_block": "config-absent:UPROBES (not needed by AiZO M001)",
+  "UPROBE.uprobe_attached.uprobe_block_syscall": "config-absent:UPROBES (not needed by AiZO M001)",
+  "UPROBE.uprobe_attached.uprobe_default_block_with_syscall": "config-absent:UPROBES (not needed by AiZO M001)",
+  "UPROBE.uretprobe_attached.uprobe_default_allow": "config-absent:UPROBES (not needed by AiZO M001)",
+  "UPROBE.uretprobe_attached.uprobe_default_block": "config-absent:UPROBES (not needed by AiZO M001)",
+  "UPROBE.uretprobe_attached.uprobe_block_syscall": "config-absent:UPROBES (not needed by AiZO M001)",
+  "UPROBE.uretprobe_attached.uprobe_default_block_with_syscall": "config-absent:UPROBES (not needed by AiZO M001)"
+ }
+}

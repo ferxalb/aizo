@@ -55,20 +55,37 @@ class KUnit(unittest.TestCase):
             os.unlink(cfg)
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
         res = json.loads(r.stdout.strip().splitlines()[-1])
-        txt = open(res["serial_log"], errors="replace").read()
+        with open(res["serial_log"], errors="replace") as f:
+            txt = f.read()
         out = os.path.join(ROOT, "tests/kernel/last-kunit.log")
-        open(out, "w").write(txt)
+        with open(out, "w") as f:
+            f.write(txt)
         shutil.rmtree(os.path.dirname(res["serial_log"]), ignore_errors=True)
-        # KTAP: top-level lines "ok N - suite" / "not ok N - suite"; per-suite totals "# suite: pass:A fail:B skip:C total:D".
-        suites = re.findall(r"^\[\s*[\d.]+\]\s+(not ok|ok) \d+ (\S+)(?: # SKIP.*)?$", txt, re.M)
-        totals = re.findall(r"# (\S+): pass:(\d+) fail:(\d+) skip:(\d+) total:(\d+)", txt)
-        passed = sum(int(t[1]) for t in totals); failed = sum(int(t[2]) for t in totals); skipped = sum(int(t[3]) for t in totals)
+        # KTAP result lines are indented 4 spaces per nesting level: depth 1 = suite, 2 = test case, 3+ = parameterized
+        # results. Counting per depth (instead of summing the summary lines) cannot double count.
+        depth = {}
+        for sp, result, name, rest in re.findall(r"\] ( *)(ok|not ok) \d+ (\S+)(.*)$", txt, re.M):
+            d = len(sp) // 4 + 1
+            c = depth.setdefault(d, {"ok": 0, "not_ok": 0, "skipped": 0, "failed_names": []})
+            if result == "not ok":
+                c["not_ok"] += 1; c["failed_names"].append(name)
+            elif "# SKIP" in rest:
+                c["skipped"] += 1
+            else:
+                c["ok"] += 1
         requested = [k for k in read_cfg(DBG) if k.endswith(("KUNIT_TEST", "KUNIT_TESTS", "_TEST", "KUNIT")) and k != "CONFIG_KUNIT"]
-        summary = {"suites_reported": len(totals), "cases_passed": passed, "cases_failed": failed, "cases_skipped": skipped,
-                   "suites_not_ok": [n for s, n in suites if s == "not ok"], "kunit_configs_built": len(requested)}
-        json.dump(summary, open(os.path.join(ROOT, "tests/kernel/last-kunit-summary.json"), "w"), indent=2)
-        print("KUnit:", summary)
-        self.assertGreaterEqual(len(totals), 8, "too few KUnit suites ran; is kunit.enable honoured?")
+        summary = {"by_depth(1=suite,2=case,3+=param)": {str(k): v for k, v in sorted(depth.items())}, "kunit_configs_built": len(requested),
+                   "unavailable_configs": []}
+        failed = sum(v["not_ok"] for v in depth.values())
+        suites = sum(depth.get(1, {}).get(k, 0) for k in ("ok", "skipped", "not_ok"))
+        chk = os.path.join(ROOT, "build", "kernel-debug", "config-check.txt")
+        if os.path.isfile(chk):
+            with open(chk) as f:
+                summary["unavailable_configs"] = re.findall(r"DROPPED (\S+)", f.read())
+        with open(os.path.join(ROOT, "tests/kernel/last-kunit-summary.json"), "w") as f:
+            json.dump(summary, f, indent=2)
+        print("KUnit:", {k: v for k, v in summary.items() if k != "by_depth(1=suite,2=case,3+=param)"}, "suites:", suites)
+        self.assertGreaterEqual(suites, 8, "too few KUnit suites ran; is kunit.enable honoured?")
         self.assertEqual(failed, 0, summary)
         for bad in ("Kernel panic", "Oops:", "BUG:"):
             self.assertNotIn(bad, txt)

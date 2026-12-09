@@ -1,0 +1,57 @@
+{
+  "results": {
+    "cgroup.test_memcontrol": {
+      "ok": 1,
+      "not_ok": 12,
+      "skip": 1,
+      "xfail": 0,
+      "rc": 1,
+      "failed": [
+        "test_memcg_current_peak",
+        "test_memcg_min",
+        "test_memcg_low",
+        "test_memcg_high",
+        "test_memcg_high_sync",
+        "test_memcg_max",
+        "test_memcg_reclaim",
+        "test_memcg_oom_events",
+        "test_memcg_sock",
+        "test_memcg_oom_group_leaf_events",
+        "test_memcg_oom_group_parent_events",
+        "test_memcg_oom_group_score_events"
+      ]
+    },
+    "cgroup.test_cpu": {
+      "ok": 5,
+      "not_ok": 2,
+      "skip": 2,
+      "xfail": 0,
+      "rc": 1,
+      "failed": [
+        "test_cpucg_max",
+        "test_cpucg_max_nested"
+      ]
+    },
+    "cgroup.test_freezer": {
+      "ok": 16,
+      "not_ok": 1,
+      "skip": 0,
+      "xfail": 0,
+      "rc": 1,
+      "failed": [
+        "test_cgfreezer_stopped"
+      ]
+    }
+  },
+  "unavailable": [
+    "seccomp.seccomp_bpf",
+    "cgroup.test_core",
+    "cgroup.test_pids",
+    "cgroup.test_kill",
+    "landlock.base_test",
+    "landlock.fs_test",
+    "clone3.clone3",
+    "mount_setattr.mount_setattr_test"
+  ],
+  "completed": true
+}
