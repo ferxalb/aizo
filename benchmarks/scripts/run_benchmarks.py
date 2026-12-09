@@ -20,7 +20,7 @@ OUT = os.path.join(ROOT, "benchmarks/results", STAMP)
 def sha(p):
     return hashlib.sha256(open(p, "rb").read()).hexdigest()
 
-def cfg(kernel, init, mem, vcpus=1, extra_cmd="quiet"):
+def cfg(kernel, init, mem, vcpus=1, extra_cmd="quiet", initrd="artifacts/initramfs-min.cpio.zst"):
     body = f'''[vm]
 name = "bench"
 memory_mib = {mem}
@@ -28,7 +28,7 @@ vcpus = {vcpus}
 accel = "{ACCEL}"
 allow_emulation = {"true" if ACCEL == "tcg" else "false"}
 kernel = "{kernel}"
-initrd = "artifacts/initramfs-min.cpio.zst"
+initrd = "{initrd}"
 init = "{init}"
 cmdline_extra = "{extra_cmd}"
 [timeouts]
@@ -38,8 +38,8 @@ boot_secs = 120
     os.write(fd, body.encode()); os.close(fd)
     return p
 
-def bench(label, kernel, init, mem, vcpus=1):
-    c = cfg(kernel, init, mem, vcpus)
+def bench(label, kernel, init, mem, vcpus=1, extra_cmd="quiet", initrd="artifacts/initramfs-min.cpio.zst"):
+    c = cfg(kernel, init, mem, vcpus, extra_cmd, initrd)
     path = os.path.join(OUT, f"{label}.jsonl")
     print(f"== {label}: kernel={kernel} init={init} mem={mem}M vcpus={vcpus} accel={ACCEL} runs={RUNS}", flush=True)
     r = subprocess.run([AIZO, "bench", c, "--runs", str(RUNS), "--idle-secs", IDLE, "--out", path], cwd=ROOT, capture_output=True, text=True)
@@ -76,6 +76,15 @@ def main():
         for m in (128, 256, 512, 1024):
             if f"min-aizoinit-{m}" not in [r["label"] for r in runs]:
                 runs.append(bench(f"min-aizoinit-{m}", "artifacts/bzImage-min", "aizo", m))
+    # Optimization experiments: ONE variable per comparison against min-aizoinit-128 (zstd kernel, zstd initramfs, "quiet").
+    if "opt" in SUITE:
+        for comp in ("gzip", "xz"):
+            if os.path.exists(os.path.join(ROOT, f"artifacts/bzImage-min-{comp}")):
+                runs.append(bench(f"opt-kernel-{comp}-128", f"artifacts/bzImage-min-{comp}", "aizo", 128))
+        for ext in ("gz", "xz"):
+            if os.path.exists(os.path.join(ROOT, f"artifacts/initramfs-min.cpio.{ext}")):
+                runs.append(bench(f"opt-initramfs-{ext}-128", "artifacts/bzImage-min", "aizo", 128, initrd=f"artifacts/initramfs-min.cpio.{ext}"))
+        runs.append(bench("opt-cmdline-verbose-128", "artifacts/bzImage-min", "aizo", 128, extra_cmd="loglevel=7"))
     if "space" in SUITE: runs.append(space_bench())
     meta = {"stamp": STAMP, "runs_per_config": RUNS, "accel": ACCEL, "hardware_accelerated": ACCEL != "tcg",
             "host": host, "platform": platform.platform(), "artifacts": arts, "results": runs,

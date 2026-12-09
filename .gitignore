@@ -73,3 +73,5 @@ Testing/
 !/artifacts/.gitkeep
 **/target/
 benchmarks/results/*.tmp
+
+!/artifacts/MANIFEST.sha256

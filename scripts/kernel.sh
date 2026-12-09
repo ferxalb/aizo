@@ -3,7 +3,9 @@
 # Builds out-of-tree into build/kernel-<profile>; copies bzImage + .config into artifacts/.
 . "$(dirname "$0")/common.sh"
 P="${1:-min}"; ACTION="${2:-build}"
-SRC="$BUILD/src/linux-$KERNEL_VERSION"; OUT="$BUILD/kernel-$P"; CF="$ROOT/kernel/configs"
+# Optional single-variable experiment: AIZO_KERNEL_COMPRESSION=gzip|xz|zstd (default zstd) -> own out dir + artifact name.
+KC="${AIZO_KERNEL_COMPRESSION:-}"; VAR=""; [ -n "$KC" ] && VAR="-$KC"
+SRC="$BUILD/src/linux-$KERNEL_VERSION"; OUT="$BUILD/kernel-$P$VAR"; CF="$ROOT/kernel/configs"
 [ -d "$SRC" ] || { echo "run 'make fetch' first" >&2; exit 1; }
 # Reproducibility: fixed build identity (kernel.org release timestamp of the pinned version).
 export KBUILD_BUILD_TIMESTAMP="Sun Dec  6 04:30:16 UTC 2026" KBUILD_BUILD_USER=aizo KBUILD_BUILD_HOST=aizo-build
@@ -23,10 +25,14 @@ case "$P" in
 esac
 # merge_config.sh honors later fragments; -m merges into existing .config, olddefconfig resolves deps.
 ( cd "$OUT" && "$SRC/scripts/kconfig/merge_config.sh" -m -O "$OUT" "$OUT/.config" "${frags[@]}" >/dev/null 2>"$OUT/merge.log" )
+if [ -n "$KC" ]; then
+  KU="$(echo "$KC" | tr a-z A-Z)"; printf 'CONFIG_KERNEL_ZSTD=n\nCONFIG_KERNEL_GZIP=n\nCONFIG_KERNEL_XZ=n\nCONFIG_KERNEL_%s=y\n' "$KU" > "$OUT/comp.fragment"
+  "$SRC/scripts/kconfig/merge_config.sh" -m -O "$OUT" "$OUT/.config" "$OUT/comp.fragment" >/dev/null 2>&1
+fi
 "${M[@]}" olddefconfig >/dev/null
 python3 -I "$ROOT/tools/checkconfig.py" "$OUT/.config" "${frags[@]}" | tee "$OUT/config-check.txt"
-cp "$OUT/.config" "$ROOT/kernel/configs/generated-$P.config"
+[ -z "$VAR" ] && cp "$OUT/.config" "$ROOT/kernel/configs/generated-$P.config"
 [ "$ACTION" = configure ] && exit 0
 "${M[@]}" bzImage 2>&1 | tail -n 5
-install -D "$OUT/arch/x86/boot/bzImage" "$ART/bzImage-$P"
-echo "built $(make -s -C "$SRC" O="$OUT" kernelrelease) -> artifacts/bzImage-$P ($(stat -c %s "$ART/bzImage-$P") bytes)"
+install -D "$OUT/arch/x86/boot/bzImage" "$ART/bzImage-$P$VAR"
+echo "built $(make -s -C "$SRC" O="$OUT" kernelrelease) -> artifacts/bzImage-$P$VAR ($(stat -c %s "$ART/bzImage-$P$VAR") bytes)"

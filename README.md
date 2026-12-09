@@ -15,6 +15,11 @@ prototype, *not* an agentic OS yet. See `docs/milestone-001-report.md` for exact
 | Tests | Rust unit tests, boot / isolation / negative / graphics / kernel (config audit + KUnit) suites |
 | Benchmarks | Raw JSONL measurements + aggregated reports in `benchmarks/results/` |
 
+## Results
+See [`docs/milestone-001-report.md`](docs/milestone-001-report.md) (status by category, measurements, limitations, next steps) and
+[`benchmarks/results/SUMMARY.md`](benchmarks/results/SUMMARY.md). Headline (TCG emulation only): 3.9 MiB kernel + 1.05 MiB initramfs, boots to structured
+readiness in ~2.1 s emulated, 18 MiB guest memory in use at idle, 30/30 boots per configuration, 17/17 Space-lifecycle checks, KUnit 25 suites clean.
+
 ## Quick start (Linux x86-64 or macOS Intel host)
 
 ```sh

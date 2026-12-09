@@ -1,0 +1,129 @@
+{
+  "stamp": "20261209T184401Z",
+  "runs_per_config": 30,
+  "accel": "tcg",
+  "hardware_accelerated": false,
+  "host": {
+    "os": "linux",
+    "arch": "x86_64",
+    "cpu_model": "Intel(R) Xeon(R) Processor @ 2.30GHz",
+    "logical_cpus": 4,
+    "mem_total_mib": 16087,
+    "cpu_flags": [
+      "sse4_2",
+      "popcnt",
+      "avx",
+      "avx2",
+      "avx512f",
+      "aes",
+      "pclmulqdq"
+    ],
+    "kvm_usable": false,
+    "hvf_usable": false,
+    "qemu": {
+      "path": "qemu-system-x86_64",
+      "version": "8.2.2",
+      "accelerators": [
+        "tcg",
+        "kvm"
+      ]
+    }
+  },
+  "platform": "Linux-6.18.44-fc-v1422-x86_64-with-glibc2.39",
+  "artifacts": {
+    "bzImage-baseline": {
+      "bytes": 12366848,
+      "sha256": "0123af4319bafc7b91b20e7016ee453b90c8f0217cb5c9f701f35bd92c8730e4"
+    },
+    "bzImage-debug": {
+      "bytes": 4416512,
+      "sha256": "f94dca127fac4ca68d3b099ee3e0ea89dfd9612dd85616d043ab092d54a29a30"
+    },
+    "bzImage-min": {
+      "bytes": 4125696,
+      "sha256": "dcb4def06f196c43d8335c6e848dd694a27056b7a0368550f384335bf5b374f3"
+    },
+    "bzImage-min-gzip": {
+      "bytes": 4580352,
+      "sha256": "02e4dd4b9607012c30e79644ac1da6c644b7f40358d883a13338d681cb33146d"
+    },
+    "bzImage-min-xz": {
+      "bytes": 3425280,
+      "sha256": "92927816bd848b70904c19e0778c80ca527f9c82d72078e20769a11a98d50798"
+    },
+    "initramfs-kselftest.cpio.zst": {
+      "bytes": 1471525,
+      "sha256": "329ab9536eb18d4be265791dba10f2b25979f529346764077caba2aa133def5a"
+    },
+    "initramfs-min.cpio.gz": {
+      "bytes": 1375500,
+      "sha256": "ed207312afd7d279126fcf859a8da5266a165e163f9ba71e09d6b48c859c8723"
+    },
+    "initramfs-min.cpio.xz": {
+      "bytes": 1031356,
+      "sha256": "56271ebead80cdc306799ff088bd1d2d422f6f90cea55e438dbf8c9b9b0773a1"
+    },
+    "initramfs-min.cpio.zst": {
+      "bytes": 1098150,
+      "sha256": "7891d6b0994789d374684b1c76bef3c6540bf291877e7904432ead710b8884da"
+    }
+  },
+  "results": [
+    {
+      "label": "baseline-busybox-128",
+      "kernel": "artifacts/bzImage-baseline",
+      "init": "busybox",
+      "memory_mib": 128,
+      "vcpus": 1,
+      "file": "baseline-busybox-128.jsonl",
+      "rc": 0
+    },
+    {
+      "label": "opt-kernel-gzip-128",
+      "kernel": "artifacts/bzImage-min-gzip",
+      "init": "aizo",
+      "memory_mib": 128,
+      "vcpus": 1,
+      "file": "opt-kernel-gzip-128.jsonl",
+      "rc": 0
+    },
+    {
+      "label": "opt-kernel-xz-128",
+      "kernel": "artifacts/bzImage-min-xz",
+      "init": "aizo",
+      "memory_mib": 128,
+      "vcpus": 1,
+      "file": "opt-kernel-xz-128.jsonl",
+      "rc": 0
+    },
+    {
+      "label": "opt-initramfs-gz-128",
+      "kernel": "artifacts/bzImage-min",
+      "init": "aizo",
+      "memory_mib": 128,
+      "vcpus": 1,
+      "file": "opt-initramfs-gz-128.jsonl",
+      "rc": 0
+    },
+    {
+      "label": "opt-initramfs-xz-128",
+      "kernel": "artifacts/bzImage-min",
+      "init": "aizo",
+      "memory_mib": 128,
+      "vcpus": 1,
+      "file": "opt-initramfs-xz-128.jsonl",
+      "rc": 0
+    },
+    {
+      "label": "opt-cmdline-verbose-128",
+      "kernel": "artifacts/bzImage-min",
+      "init": "aizo",
+      "memory_mib": 128,
+      "vcpus": 1,
+      "file": "opt-cmdline-verbose-128.jsonl",
+      "rc": 0
+    }
+  ],
+  "caveat": "TCG results measure QEMU software emulation and are NOT comparable to HVF/KVM results.",
+  "background_load_note": "Run on an otherwise idle host; builds running concurrently invalidate timings."
+}

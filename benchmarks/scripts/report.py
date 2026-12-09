@@ -26,8 +26,19 @@ def get(r, *path):
 def main():
     stamps = sorted(d for d in os.listdir(RES) if os.path.isfile(os.path.join(RES, d, "meta.json")))
     if not stamps: sys.exit("no benchmark results: run `make benchmark`")
-    d = os.path.join(RES, sys.argv[1] if len(sys.argv) > 1 else stamps[-1])
-    meta = json.load(open(os.path.join(d, "meta.json")))
+    # `report.py A [B ...]` merges several result sets (e.g. a re-run of one configuration) into the first one's summary.
+    names = sys.argv[1:] or [stamps[-1]]
+    dirs = [os.path.join(RES, n) for n in names]
+    d = dirs[0]
+    metas = [json.load(open(os.path.join(x, "meta.json"))) for x in dirs]
+    meta = dict(metas[0])
+    byl = {}
+    for m, x in zip(metas, dirs):          # later result sets override earlier ones with the same label (re-runs)
+        for r in m["results"]:
+            byl[r["label"]] = dict(r, _dir=x)
+    meta["results"] = list(byl.values())
+    meta["stamp"] = "+".join(m["stamp"] for m in metas)
+    meta["artifacts"] = {k: v for m in metas for k, v in m["artifacts"].items()}
     L = [f"# AiZO benchmark summary ({meta['stamp']})", ""]
     L += [f"- accelerator: **{meta['accel']}** ({'hardware' if meta['hardware_accelerated'] else 'SOFTWARE EMULATION - not comparable to HVF/KVM'})",
           f"- host: {meta['host']['cpu_model']} | {meta['host']['logical_cpus']} logical CPUs | {meta['host']['mem_total_mib']} MiB | {meta['platform']}",
@@ -40,7 +51,12 @@ def main():
           "|---|---:|---|---|---|---|---|---|---|"]
     for r in meta["results"]:
         if r["label"] == "space": continue
-        rows = [json.loads(l) for l in open(os.path.join(d, r["file"]))]
+        fp = os.path.join(r["_dir"], r["file"])
+        if not os.path.exists(fp):
+            L.append(f"| {r['label']} | 0 | **no successful runs (rc={r.get('rc')}); see run log** | | | | | | |")
+            continue
+        with open(fp) as f:
+            rows = [json.loads(l) for l in f]
         mib = lambda k: [x / 1024 for x in k]
         L.append("| {} | {} | {} | {} | {} | {} | {} | {} | {} |".format(
             r["label"], len(rows),
@@ -52,13 +68,14 @@ def main():
             stat([x["host_idle_cpu_pct_of_total"] for x in rows])))
     for r in meta["results"]:
         if r["label"] == "space":
-            rows = [json.loads(l) for l in open(os.path.join(d, r["file"]))]
+            with open(os.path.join(r["_dir"], r["file"])) as f:
+                rows = [json.loads(l) for l in f]
             L += ["", "## AiZO Space lifecycle (guest, microseconds; median / p95 / stdev)", "",
                   f"- create: {stat([x.get('space_create_us') for x in rows])} us (n={len(rows)}, failures={sum(1 for x in rows if x['rc'])})",
                   f"- destroy: {stat([x.get('space_destroy_us') for x in rows])} us"]
     L += ["", "Guest memory = MemTotal-MemAvailable inside the guest; host RSS = QEMU process. These overlap and must not be added.", ""]
     if meta.get("caveat"): L += [f"> {meta['caveat']}", ""]
-    out = os.path.join(d, "summary.md")
+    out = os.path.join(RES, "SUMMARY.md") if len(dirs) > 1 or len(sys.argv) == 1 else os.path.join(d, "summary.md")
     open(out, "w").write("\n".join(L))
     print("\n".join(L))
     print("wrote", out)

@@ -1,0 +1,11 @@
+# Linux x86-64 with /dev/kvm access. UNTESTED here (no /dev/kvm in the development environment).
+[vm]
+name = "kvm-min"
+memory_mib = 256
+vcpus = 2
+accel = "kvm"
+allow_emulation = false
+kernel = "artifacts/bzImage-min"
+initrd = "artifacts/initramfs-min.cpio.zst"
+init = "aizo"
+cmdline_extra = "quiet"

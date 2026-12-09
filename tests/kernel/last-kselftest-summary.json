@@ -20,12 +20,13 @@
       ]
     },
     "cgroup.test_freezer": {
-      "ok": 16,
-      "not_ok": 1,
+      "ok": 15,
+      "not_ok": 2,
       "skip": 0,
       "xfail": 0,
       "rc": 1,
       "failed": [
+        "test_cgfreezer_ptrace",
         "test_cgfreezer_stopped"
       ]
     },
