@@ -77,3 +77,4 @@ benchmarks/results/*.tmp
 
 # The top-level Makefile is source (M001 accidentally ignored it via the CMake boilerplate rule; fixed in M001.1)
 !/Makefile
+__pycache__/
