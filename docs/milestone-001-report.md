@@ -11,7 +11,7 @@ rustc 1.97.0, gcc 13.3. Details: `docs/research/001-compatibility.md`.
 ## 1. Definition-of-done check
 
 | Requirement | Result |
-|---|---|
+| --- | --- |
 | Reproducible kernel + userspace build | **Kernel: verified** (bit-identical bzImage from a second build dir, `scripts/repro-check.sh`). **Userspace/rootfs: not verified reproducible** (Buildroot output hashes were not compared across builds). |
 | Real successful boot in a supported environment | **Verified under TCG** (BusyBox init and aizo-init, 32 boots in the test-suite plus 30 per benchmark configuration, 0 failures). HVF/KVM: **blocked by environment**. |
 | Functioning Rust infrastructure | **Verified** (25 unit tests; fmt/clippy `-D warnings` clean; integration tests below). |
@@ -21,6 +21,7 @@ rustc 1.97.0, gcc 13.3. Details: `docs/research/001-compatibility.md`.
 ## 2. Status by category
 
 ### Implemented and verified (on TCG unless noted)
+
 * Pinned and verified upstream inputs: Linux 6.18.67 LTS (sha256 + kernel.org PGP-signed sums), Buildroot 2026.02.3 (sha256, PGP `.sign` verified).
 * Layered kernel config (`min` production, `debug`, `baseline`) with a dropped-option audit (0 dropped after fixes); `bzImage` 3.93 MiB.
 * Buildroot BR2_EXTERNAL musl + BusyBox initramfs (1.05 MiB zstd); controlled shutdown; `/etc/os-release`.
@@ -43,6 +44,7 @@ rustc 1.97.0, gcc 13.3. Details: `docs/research/001-compatibility.md`.
 * Supply-chain docs: license inventory (`docs/licenses/`), pinned toolchains, `Cargo.lock`.
 
 ### Implemented but not verified
+
 * HVF (macOS Intel), KVM and WHPX argument paths and profiles (`virtualization/profiles/{hvf,kvm}-*.toml`): unit-tested
   argv generation only; never executed against a real accelerator.
 * `aizo doctor` macOS probes (`sysctl kern.hv_support`, `machdep.cpu.*`): code path never run on macOS.
@@ -50,6 +52,7 @@ rustc 1.97.0, gcc 13.3. Details: `docs/research/001-compatibility.md`.
 * User namespaces for untrusted Spaces (compiled in; unused by design, see ADR-0008).
 
 ### Failed / known test failures (kept visible)
+
 * **kselftest on the production kernel** — 7 of 11 binaries report failures, all reviewed and gated in
   `tests/kernel/ksft-known-failures.json`: seccomp_bpf 101 ok / 8 fail (all `UPROBE.*`: `CONFIG_UPROBES` not enabled),
   landlock base 11/1 (`cred_transfer`: needs `CONFIG_KEYS`), landlock fs 174/27 (audit tests need `CONFIG_AUDIT`; `pivot_root`
@@ -64,11 +67,13 @@ rustc 1.97.0, gcc 13.3. Details: `docs/research/001-compatibility.md`.
   fixed, and the rootfs, tests and all benchmarks were redone.
 
 ### Blocked by environment
+
 HVF/KVM execution and any hardware-accelerated timing; target-Intel-iMac verification (VT-x/EPT/Unrestricted Guest are
 *inferred* from `kern.hv_support`, untested); Rust-for-Linux (`bindgen`, `rust-src` missing, ADR-0006); GPU/virgl/3D;
 physical-hardware idle CPU/power numbers.
 
 ### Deferred (by design, outside Milestone 001)
+
 Desktop/compositor/Wayland, AI gateway/inference/agents, persistent storage volumes (virtio-blk), networking tests,
 installer/DMG, Windows/Apple Silicon, kselftest `mm`/`proc`/`futex`/`overlayfs`, SELinux/AppArmor, Rust init as default.
 
@@ -79,7 +84,7 @@ Aggregated table: `benchmarks/results/SUMMARY.md` (median / p95 / stdev). Host a
 kernel decompression + kernel init + userspace). "guest uptime" = guest `/proc/uptime` at readiness (excludes pre-kernel time).
 
 | Question | Evidence (medians, TCG) |
-|---|---|
+| --- | --- |
 | Size: compressed kernel + initramfs (hypothesis ≤ 30 MiB) | 3.93 MiB + 1.05 MiB = **4.98 MiB** (upstream-defconfig baseline kernel: 11.79 MiB) |
 | Kernel config effect (same BusyBox init, same initramfs, 128 MiB) | baseline→AiZO min: ready **3204 → 2294 ms (−28%)**, guest uptime 2400 → 1960 ms (−18%), guest used memory 24.8 → 18.1 MiB (−27%), bzImage −67% |
 | PID 1 effect (same kernel) | BusyBox init → aizo-init: ready 2294 → 2100 ms (−8%; an earlier independent run gave −4%, so treat as 4–8%); **shutdown 2051 → 37 ms** (BusyBox init sleeps 2×1 s by design) |
@@ -97,6 +102,7 @@ run in `benchmarks/results/superseded-6.19-headers/`), so effects < 5 % are not 
 evaluated** and no performance claim about the Intel Mac is made.
 
 ## 4. Findings worth acting on
+
 1. With `CONFIG_VT=n` nothing triggers the initial KMS modeset for fbdev; a forced `FBIOPUT_VSCREENINFO` is required (graphics/README.md).
 2. Upstream `x86_64_defconfig` lacks the memory cgroup controller and user namespaces, so it cannot host Spaces without changes.
 3. Initramfs rootfs prevents `pivot_root`; a real Space runtime should `switch_root` into a tmpfs/overlay root first (landlock/mount tests expose this).
@@ -105,11 +111,13 @@ evaluated** and no performance claim about the Intel Mac is made.
 6. `test_memcontrol` failures are unexplained and must be root-caused before relying on memory-cgroup accounting semantics.
 
 ## 5. Known limitations
+
 Single-tenant root guest; Spaces are not VM-grade isolation; persistence = survives Space destruction only (RAM-backed guest FS);
 no swap and no secure-erase claim; control channel protected only by run-dir permissions; no network testing; the baseline
 comparison is one upstream config family (defconfig) not a distro kernel; x86-64 only; Rust crates not audited (`cargo vet` absent).
 
 ## 6. Next milestone (proposal)
+
 (1) Run the whole suite on the Intel iMac with HVF (`make doctor`, `virtualization/profiles/hvf-intel-mac-256.toml`) and
 redo benchmarks with a published methodology; (2) root-cause memcontrol failures, add overlayfs/proc/futex/mm kselftests;
 (3) virtio-blk persistent volume + `switch_root`/overlayfs Space roots + EROFS base image; (4) DRM client + minimal Wayland
@@ -117,5 +125,6 @@ compositor graphical profile; (5) per-session capability tokens on the control c
 (prerequisite for the Model Gateway); (6) decide on enabling Rust-for-Linux once `bindgen`/`rust-src` are provisioned.
 
 ## 7. Reproduce
+
 `make doctor && make build && make test && make benchmark && make report` (see `docs/build.md`); raw logs of this run: `tests/logs/`,
 `benchmarks/results/logs/`, `tests/kernel/last-*.log|json`. Artifact hashes: `artifacts/MANIFEST.sha256` (copied to `docs/artifacts.sha256`).

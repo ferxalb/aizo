@@ -19,7 +19,7 @@ Solid is opaque. Thin and Regular use two running-sum box passes per axis with d
 The 1D synthetic edge test evaluates four edge phases against a variance-matched Gaussian. The errors below are in 8-bit channel values. It isolates filter shape and reconstruction with the same rounded arithmetic in each row. See `python3 benchmarks/scripts/material_quality.py`.
 
 | Filter per axis | Reduction | Reconstruction | Mean absolute error | Largest adjacent-pixel step |
-|---|---:|---|---:|---:|
+| --- | ---: | --- | ---: | ---: |
 | One box, radius 4 | 2× | Nearest | 3.536 | 29 |
 | Two boxes, radius 4 | 2× | Nearest | 2.276 | 29 |
 | Two boxes, radius 4 | 2× | Bilinear | 1.390 | 15 |
@@ -47,7 +47,7 @@ QEMU 10.0.13 TCG on Linux 6.18.64 x86-64, AMD EPYC 9V45, three visible host CPUs
 The common Linux 6.18.67 kernel and temporary BusyBox-static base archive are identified by SHA-256 in both metadata files. The graphics overlays differ only in the shell binary. The 1024×768 measurements use QEMU 10.0.13 and this host, so they are separate from the published QEMU 8.2.2 baseline. [Raw data and metadata](../benchmarks/results/m004-tcg-matched/README.md)
 
 | Workload | Mean frame ms | Frame p95 ms | Mean input-to-presentation ms | Input p95 ms | Guest CPU % |
-|---|---:|---:|---:|---:|---:|
+| --- | ---: | ---: | ---: | ---: | ---: |
 | window_move | 7.54 → 7.42 | 10.16 → 9.62 | 8.02 → 7.72 | 11.10 → 9.86 | 5.2 → 4.9 |
 | terminal | 8.22 → 5.84 | 12.07 → 9.24 | 9.56 → 9.14 | 22.33 → 20.74 | 58.7 → 59.1 |
 | file_browse | 11.20 → 9.81 | 16.02 → 14.81 | 31.69 → 30.14 | 49.67 → 45.38 | 100.0 → 100.0 |
@@ -56,7 +56,7 @@ The common Linux 6.18.67 kernel and temporary BusyBox-static base archive are id
 Median wall-to-ready was **1.96 → 2.06 s**. Median guest uptime at first frame was **1.63 → 1.68 s**. Median idle shell RSS was **10,276 → 8,126 KiB**. M004 idle shell PSS was **8,123 KiB**. PSS instrumentation is available in M004. Every completed idle run had one timer wakeup and zero rendered frames over eight seconds.
 
 | M004 workload | Compose ms/frame | Present ms/frame | Composed pixels/frame |
-|---|---:|---:|---:|
+| --- | ---: | ---: | ---: |
 | window_move | 5.86 | 1.56 | 283,099 |
 | terminal | 3.22 | 2.62 | 154,924 |
 | file_browse | 6.58 | 3.23 | 165,702 |
@@ -72,7 +72,7 @@ Console borrowing and drag reuse improved three frame means and file-browse p95.
 The idle scaling runs used the same TCG configuration and one run per resolution and version. The M003 wallpaper payload below follows directly from its full XRGB buffer size. M004 reports its allocated byte indices and palette.
 
 | Resolution | M003 idle shell RSS KiB | M004 idle shell RSS / PSS KiB | M003 wallpaper bytes | M004 wallpaper bytes |
-|---|---:|---:|---:|---:|
+| --- | ---: | ---: | ---: | ---: |
 | 640×480 | 6,468 | 5,648 / 5,645 | 1,228,800 | 307,924 |
 | 1920×1080 | 20,376 | 14,540 / 14,541 | 8,294,400 | 2,074,324 |
 
@@ -81,7 +81,7 @@ The idle scaling runs used the same TCG configuration and one run per resolution
 The native x86-64 host probe warmed each operation and timed 2,000 iterations on the same 1024×768 surface using the same bundled fonts. These are individual draw timings without VM emulation or scanout. [Raw probe](../benchmarks/results/m004-tcg-matched/native-primitives/)
 
 | Operation | M003 mean µs | M004 mean µs |
-|---|---:|---:|
+| --- | ---: | ---: |
 | Wallpaper, 600×366 damage | 15.56 | 58.55 |
 | Rounded fill, 556×320 | 45.13 | 45.55 |
 | Active window shadow | 178.10 | 201.88 |

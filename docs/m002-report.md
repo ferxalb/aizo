@@ -5,6 +5,7 @@ Benchmarks: 5 runs per config → **PRELIMINARY** (<30). Raw data: `benchmarks/r
 aggregate `summary.md` (script `benchmarks/scripts/gfx_report.py`). Host and guest figures are never summed.
 
 ## Delivered and verified (TCG)
+
 - **AiZO Shell** (`runtime/crates/aizo-shell`, Rust, static musl, deps serde_json+libc; `unsafe` only in `sys.rs`): direct KMS/DRM via raw
   ioctls, dumb buffers, page-flip double buffering with buffer-age damage union (`aizo.present=flip`) or DIRTYFB single buffer
   (`dirty`), evdev virtio keyboard/tablet, software rasteriser, 8x16 bitmap font, AiZO palette (opaque, no animation).
@@ -18,6 +19,7 @@ aggregate `summary.md` (script `benchmarks/scripts/gfx_report.py`). Host and gue
   Screenshots (real): `docs/screenshots/m002/`.
 
 ## Measurements (TCG, 5 runs/config, median [min–max]; see summary.md)
+
 - Time to first frame: guest uptime 2.86 s at 1024x768 (2.82–3.03); 3.2 s at 1920x1080. Host wall → ready 3.4–3.7 s.
 - Idle (static desktop, no input; 1 wakeup per 8 s window): QEMU 15.6–16.8 % of one core at every resolution; guest CPU 13.4–14.8 %.
   **The idle CPU is not explained.** My attempted idle baseline of the console profile was invalid (the production init needs the virtio-serial agent port and reported NOT_READY), so I cannot attribute it to the shell, TCG timer overhead or the kernel. Not claimed either way.
@@ -29,13 +31,16 @@ aggregate `summary.md` (script `benchmarks/scripts/gfx_report.py`). Host and gue
 - file_browse and render_workload saturate the guest CPU (100 %) at every resolution, input latency 33–48 ms mean. These phases are synthetic (scripted input bursts); I have not profiled where time goes, so no optimisation claim is made.
 
 ## Profiles B and C — NOT evaluated
+
 - B (labwc/wlroots+Pixman): Buildroot 2026.02.3 has no labwc package and its wlroots needs EGL+GLES+GBM (Mesa); the toolchain is built without C++. Ubuntu labwc 0.7.1 would need a glibc ldd-closure eval rootfs (non-representative). **Not built, no measurement.**
 - C (Smithay): crates.io reachable; no PoC written.
 - Therefore the reference architecture choice (ADR 0012) is **provisional**: Profile A is the only one measured, chosen because it meets the milestone criteria with ~0.4 MB + ≤9 MB RSS and no C++/GPU stack; it is not shown to beat B or C.
 
 ## Completion criteria
+
 Guest displays real graphics ✔ · accepts real input ✔ · runs ≥1 graphical app (AiZO Shell Console/Files/Diagnostics) ✔ · reports real telemetry ✔ — all under TCG only.
 Not done: Profile B/C comparison, HVF execution (procedure + `tests/hvf/smoke.sh`, host reports BLOCKED), virtio-gpu resolution *change* at runtime (resolutions tested by boot-time mode), 30-run statistics.
 
 ## Agent-space interface (prepared, not integrated)
+
 Shell writes structured state to `/run/aizo/shell.json`; graphical session is a service separate from any agent session; the host owns the trust boundary; no AI component was added.

@@ -5,13 +5,14 @@ AiZO OS uses **Profile A**. The native Rust desktop shell (`aizo-shell`) uses `a
 ## Bundled Fonts (`graphics/fonts/`)
 
 | Family | Variants | Upstream | License | Usage |
-|---|---|---|---|---|
+| --- | --- | --- | --- | --- |
 | **OpenMono** | `Regular`, `SemiBold` | Anomaly `v1.001` | SIL OFL 1.1 (`OpenMono-OFL.txt`) | Primary system chrome, menus, window titles, console, diagnostics |
 | **Inter** | `Regular`, `SemiBold` | rsms `v4.1` | SIL OFL 1.1 (`Inter-OFL.txt`) | Headings and proportional long-form text |
 
 Fonts and license notices are installed into `/usr/share/fonts/aizo/` exclusively inside the graphics overlay (`scripts/initramfs-gfx.sh` → `artifacts/initramfs-gfx-overlay.cpio.zst`). The headless `initramfs-min.cpio.zst` does not include graphics binaries or fonts.
 
 ## Kernel Cmdline Options (`aizo-shell`)
+
 - `aizo.mode=WxH` — explicit DRM display mode (defaults to connector preferred mode)
 - `aizo.present=flip|dirty` — double-buffered page flip with buffer-age damage union (`flip`, default) or single-buffer `DIRTYFB` (`dirty`)
 - `aizo.blur=0|1` — enable (`1`, default) or disable (`0`) optional downsampled backdrop blur on desktop chrome

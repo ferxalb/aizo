@@ -3,7 +3,7 @@
 AiZO's own code is GPL-2.0-only (repository `LICENSE`).
 
 | Component | Version | License | Notes |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | Linux kernel | 6.18.67 | GPL-2.0 WITH Linux-syscall-note | Redistributed as `bzImage`; **corresponding source = the pinned upstream tarball + `kernel/configs/*` + (empty) `kernel/patches/`**. Any redistribution of a built image must ship or offer that source (GPL §3). |
 | BusyBox | 1.37.0 | GPL-2.0 (+ bzip2-1.0.4) | in initramfs; source offer required for redistribution |
 | musl libc | 1.2.6 | MIT | in initramfs |

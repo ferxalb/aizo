@@ -1,6 +1,7 @@
 # Building and running AiZO (Milestone 001)
 
 ## Host prerequisites
+
 Debian/Ubuntu: `sudo apt-get install build-essential bison flex bc libelf-dev libssl-dev cpio zstd rsync file unzip
 perl python3 curl gnupg qemu-system-x86 musl-tools libcap-dev` plus rustup (`curl https://sh.rustup.rs | sh`; the pinned
 toolchain 1.97.0 and the musl target install automatically from `runtime/rust-toolchain.toml`).
@@ -10,8 +11,9 @@ the *kernel and Buildroot builds are Linux-hosted* — build them on Linux (or i
 `make doctor` reports anything missing.
 
 ## Pipeline
+
 | Command | What it really does |
-|---|---|
+| --- | --- |
 | `make fetch` | downloads Linux + Buildroot into `build/dl`, verifies sha256 pins and kernel.org's PGP-signed sums, extracts to `build/src` |
 | `make configure` | resolves kernel configs for `min`, `debug`, `baseline` (tinyconfig/defconfig + fragments) and audits dropped options |
 | `make kernel` | builds `artifacts/bzImage-min` (`kernel-debug`, `kernel-baseline` build the other profiles) |
@@ -27,5 +29,6 @@ Reproducibility: kernel builds export fixed `KBUILD_BUILD_{TIMESTAMP,USER,HOST,V
 `make repro-check` (scripts/repro-check.sh) rebuilds the min kernel in a second directory and compares bzImage hashes.
 
 ## Hardware-accelerated profiles
+
 Copy a profile and set `accel = "hvf"` (macOS Intel) or `"kvm"` (Linux), `allow_emulation = false`. Requesting an
 accelerator the host cannot provide fails with exit code 3; it never falls back to TCG.

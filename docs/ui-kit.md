@@ -7,7 +7,7 @@
 Predominantly monochromatic with blue reserved for selection, focus, and primary interactions. Green is never used for branding.
 
 | Semantic Token | Dark (`ThemeMode::Dark`) | Light (`ThemeMode::Light`) |
-|---|---|---|
+| --- | --- | --- |
 | `canvas` | `#0C0C0E` | `#F5F5F7` |
 | `surface` | `#1C1C20` | `#FFFFFF` |
 | `elevated` | `#2C2C32` | `#E6E6EB` |
