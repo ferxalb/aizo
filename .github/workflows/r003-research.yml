@@ -68,14 +68,25 @@ jobs:
           git fetch -q --depth 1 "$LKL_DARWIN_REPO" "$LKL_DARWIN_COMMIT"
           git checkout -q FETCH_HEAD
           test "$(git rev-parse HEAD)" = "$LKL_DARWIN_COMMIT"
+      - name: Cache key (pinned Darwin LKL commit)
+        id: pin
+        run: . research/r003/pins.env; echo "commit=$LKL_DARWIN_COMMIT" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        id: lklcache
+        with:
+          path: lkl-out
+          key: r003-darwin-lkl-${{ steps.pin.outputs.commit }}-llvm19
       - name: LLVM 19
+        if: steps.lklcache.outputs.cache-hit != 'true'
         run: brew install llvm@19
       - name: Build Darwin liblkl.a (x86_64 + arm64 universal)
+        if: steps.lklcache.outputs.cache-hit != 'true'
         run: |
           python3 lkl-darwin/tools/lkl/darwin/build.py --clang "$(brew --prefix llvm@19)/bin/clang" \
             --output "$PWD/lkl-out" --work "$RUNNER_TEMP/lkl-work"
-          shasum -a 256 lkl-out/liblkl.a; ls -la lkl-out/liblkl.a
           python3 lkl-darwin/tools/lkl/darwin/test_profile.py
+      - name: Darwin liblkl.a provenance
+        run: shasum -a 256 lkl-out/liblkl.a; ls -la lkl-out/liblkl.a
       - name: Link the R003 Rust host against it and run real Linux file-system code on Darwin
         working-directory: research/r003/engine
         run: |
@@ -87,3 +98,10 @@ jobs:
           "$FSCK" -fn "$IMG"
           ./target/release/lkl-validate verify "$IMG"
           "$FSCK" -fn "$IMG"
+      - name: Diagnose a crash (backtrace under lldb; runs only on failure)
+        if: failure()
+        working-directory: research/r003/engine
+        run: |
+          IMG="$RUNNER_TEMP/diag.img"; rm -f "$IMG"; mkfile -n 64m "$IMG"
+          "$(brew --prefix e2fsprogs)/sbin/mkfs.ext4" -q -F "$IMG"
+          lldb --batch -o run -k "thread backtrace all" -k "register read" -k quit -- ./target/release/lkl-validate write "$IMG" || true
