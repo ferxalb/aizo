@@ -20,6 +20,11 @@ pub struct HvfFacts {
     pub qemu_lists_hvf: Option<bool>,
     /// codesign entitlement `com.apple.security.hypervisor` present on the QEMU binary
     pub qemu_entitled: Option<bool>,
+    /// Operational probe: did `qemu -accel hvf -S` actually create a VM (hv_vm_create succeeded)? `None` = not probed.
+    /// Advertised support (sysctl, accel list, entitlement) is necessary but not sufficient; only this is observed.
+    pub hvf_probe_ok: Option<bool>,
+    /// QEMU's own stderr when the probe failed (e.g. `HV_ERROR (0xfae94001)`).
+    pub hvf_probe_error: Option<String>,
     pub qemu_display_backends: Vec<String>,
     pub gpus: Vec<String>,
 }
@@ -93,6 +98,16 @@ pub fn assess(f: HvfFacts) -> HvfReport {
                 }
             }
         }
+        if f.hvf_probe_ok == Some(false) {
+            b.push(format!(
+                "operational probe failed: QEMU could not create an HVF VM ({}). Advertised support is not usable on this host (check VT-x in firmware, other hypervisors, OS/boot configuration)",
+                f.hvf_probe_error.as_deref().unwrap_or("no error output")
+            ));
+        } else if f.hvf_probe_ok.is_none() && b.is_empty() {
+            w.push(
+                "HVF was not probed operationally; 'ready' only reflects advertised support".into(),
+            );
+        }
         if f.macos_version
             .as_deref()
             .and_then(major)
@@ -122,6 +137,71 @@ fn run(cmd: &str, args: &[&str]) -> Option<String> {
     let mut s = String::from_utf8_lossy(&o.stdout).into_owned();
     s.push_str(&String::from_utf8_lossy(&o.stderr));
     o.status.success().then_some(s)
+}
+
+/// Classify a finished/unfinished probe. `exit` = `None` while QEMU is still running after the grace period
+/// (paused by `-S` with a live VM = success); `Some(success)` if it terminated on its own (= VM creation failed).
+pub fn classify_probe(exit: Option<bool>, stderr: &str) -> (bool, Option<String>) {
+    match exit {
+        None => (true, None),
+        Some(_) => {
+            let msg = stderr.lines().map(str::trim).find(|l| !l.is_empty());
+            (
+                false,
+                Some(msg.unwrap_or("QEMU exited without output").to_string()),
+            )
+        }
+    }
+}
+
+/// Start `qemu -accel hvf -S` with the smallest possible machine and see whether it survives initialisation.
+/// Never touches disks, network or the display; killed immediately afterwards.
+pub fn probe(qemu_bin: &str) -> (bool, Option<String>) {
+    use std::io::Read;
+    use std::process::Stdio;
+    use std::time::{Duration, Instant};
+    let child = Command::new(qemu_bin)
+        .args([
+            "-nodefaults",
+            "-no-user-config",
+            "-display",
+            "none",
+            "-machine",
+            "pc,accel=hvf",
+            "-cpu",
+            "host",
+            "-m",
+            "16",
+            "-nic",
+            "none",
+            "-S",
+        ])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn();
+    let Ok(mut child) = child else {
+        return (false, Some(format!("could not spawn {qemu_bin}")));
+    };
+    let deadline = Instant::now() + Duration::from_millis(800);
+    let exit = loop {
+        match child.try_wait() {
+            Ok(Some(st)) => break Some(st.success()),
+            Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(50)),
+            _ => break None,
+        }
+    };
+    if exit.is_none() {
+        let _ = child.kill();
+    }
+    let _ = child.wait();
+    let mut err = String::new();
+    if exit.is_some()
+        && let Some(mut e) = child.stderr.take()
+    {
+        let _ = e.read_to_string(&mut err);
+    }
+    classify_probe(exit, &err)
 }
 
 fn sysctl_bool(name: &str) -> Option<bool> {
@@ -163,6 +243,12 @@ pub fn collect(qemu_bin: &str) -> HvfFacts {
             f.qemu_entitled =
                 run("codesign", &["-d", "--entitlements", "-", p]).map(|s| parse_entitlement(&s));
         }
+        if f.qemu_path.is_some() && f.qemu_lists_hvf == Some(true) && f.qemu_entitled != Some(false)
+        {
+            let (ok, err) = probe(qemu_bin);
+            f.hvf_probe_ok = Some(ok);
+            f.hvf_probe_error = err;
+        }
         f.gpus = run("system_profiler", &["SPDisplaysDataType"])
             .map(|s| parse_gpus(&s))
             .unwrap_or_default();
@@ -185,6 +271,7 @@ mod tests {
             qemu_path: Some("/usr/local/bin/qemu-system-x86_64".into()),
             qemu_lists_hvf: Some(true),
             qemu_entitled: Some(true),
+            hvf_probe_ok: Some(true),
             qemu_display_backends: vec!["cocoa".into()],
             ..Default::default()
         }
@@ -253,6 +340,14 @@ mod tests {
                 },
             ),
             (
+                "probe_failed",
+                HvfFacts {
+                    hvf_probe_ok: Some(false),
+                    hvf_probe_error: Some("HV_ERROR (0xfae94001)".into()),
+                    ..mac_ok()
+                },
+            ),
+            (
                 "not_entitled",
                 HvfFacts {
                     qemu_entitled: Some(false),
@@ -271,6 +366,29 @@ mod tests {
             ..mac_ok()
         });
         assert!(r.ready && !r.warnings.is_empty());
+    }
+
+    #[test]
+    fn probe_failure_reports_qemu_error_and_unprobed_warns() {
+        let r = assess(HvfFacts {
+            hvf_probe_ok: Some(false),
+            hvf_probe_error: Some("HV_ERROR (0xfae94001)".into()),
+            ..mac_ok()
+        });
+        assert!(!r.ready && r.blockers.iter().any(|b| b.contains("0xfae94001")));
+        let r = assess(HvfFacts {
+            hvf_probe_ok: None,
+            ..mac_ok()
+        });
+        assert!(r.ready && r.warnings.iter().any(|w| w.contains("not probed")));
+    }
+
+    #[test]
+    fn classify_probe_cases() {
+        assert_eq!(classify_probe(None, ""), (true, None));
+        let (ok, e) = classify_probe(Some(false), "\nqemu: Error: ret = HV_ERROR (0xfae94001)\n");
+        assert!(!ok && e.unwrap().contains("HV_ERROR"));
+        assert!(!classify_probe(Some(true), "").0);
     }
 
     #[test]

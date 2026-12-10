@@ -113,11 +113,14 @@ fn kvm_usable() -> bool {
             .is_ok()
 }
 
-fn hvf_usable() -> bool {
+/// Operational, not advertised: `kern.hv_support` is only a precondition (it reads 1 on hosts where `hv_vm_create`
+/// still fails, e.g. patched/Hackintosh setups); the verdict comes from actually creating a VM with the given QEMU.
+fn hvf_usable(qemu_bin: &str) -> bool {
     cfg!(target_os = "macos")
         && run("sysctl", &["-n", "kern.hv_support"])
             .map(|s| s.trim() == "1")
             .unwrap_or(false)
+        && crate::hvf::probe(qemu_bin).0
 }
 
 pub fn detect(qemu_bin: &str) -> HostInfo {
@@ -163,7 +166,7 @@ pub fn detect(qemu_bin: &str) -> HostInfo {
         mem_total_mib: mem_mib,
         cpu_flags: flags,
         kvm_usable: kvm_usable(),
-        hvf_usable: hvf_usable(),
+        hvf_usable: hvf_usable(qemu_bin),
         qemu: detect_qemu(qemu_bin),
     }
 }
