@@ -9,7 +9,7 @@ AIZO_DEV := $(RT)/target/debug/aizo
 HOST_OS := $(shell uname -s)
 HOST_RUST_PKGS := -p aizo-cli -p aizo-runtime -p aizo-protocol -p aizo-telemetry -p aizo-resource -p aizo-ui
 
-.PHONY: doctor fetch configure kernel kernel-debug kernel-baseline kernel-gfx guest-rust rust rust-dev rootfs initramfs build boot \
+.PHONY: doctor fetch configure kernel kernel-debug kernel-baseline kernel-gfx guest-rust rust rust-dev rootfs initramfs build boot desktop \
         test test-rust test-boot test-isolation test-negative test-gfx test-kernel benchmark report repro-check manifest clean
 
 doctor: rust-dev
@@ -45,6 +45,8 @@ manifest:
 build: fetch kernel rust rootfs initramfs manifest
 boot: rust
 	$(AIZO) boot $(PROFILE)
+desktop:
+	scripts/desktop.sh
 test-rust:
 ifeq ($(HOST_OS),Linux)
 	cd $(RT) && $(CARGO) fmt --check && $(CARGO) clippy --workspace --all-targets -- -D warnings && $(CARGO) test --workspace
