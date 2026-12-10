@@ -176,6 +176,15 @@ pub fn umount_dev(disk_id: u32) -> Result<(), String> {
 
 /// Peak resident set of this process in KiB (getrusage; macOS reports bytes, Linux KiB).
 pub fn max_rss_kib() -> i64 {
+    // Linux: VmHWM is per address space, so it resets at execve. ru_maxrss does not reset: it also covers the
+    // pre-exec copy of a forking parent (observed: a constant 401792 KiB under a Python harness, invalidating it).
+    if let Ok(s) = std::fs::read_to_string("/proc/self/status") {
+        if let Some(v) = s.lines().find_map(|l| l.strip_prefix("VmHWM:")) {
+            if let Some(kib) = v.split_whitespace().next().and_then(|n| n.parse().ok()) {
+                return kib;
+            }
+        }
+    }
     // SAFETY: rusage is plain-old-data; all-zero is a valid value and getrusage only writes it.
     let mut ru: libc::rusage = unsafe { std::mem::zeroed() };
     // SAFETY: ru is a valid, writable rusage out-parameter.
