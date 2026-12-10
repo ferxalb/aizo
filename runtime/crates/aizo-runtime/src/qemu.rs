@@ -1,5 +1,5 @@
 //! Pure construction of the QEMU command line (no process spawning) so it can be unit-tested.
-use crate::config::{Accel, InitKind, RuntimeConfig};
+use crate::config::{Accel, DisplayBackend, InitKind, RuntimeConfig};
 use aizo_protocol::AGENT_PORT_NAME;
 use std::path::{Path, PathBuf};
 
@@ -53,8 +53,18 @@ pub fn args(cfg: &RuntimeConfig, accel: Accel, run: &RunDir) -> Vec<String> {
     a.push("-nodefaults".to_string());
     a.push("-no-user-config".to_string());
     a.push("-no-reboot".to_string());
+    if let Some(dir) = &cfg.vm.firmware_dir {
+        a.push("-L".to_string());
+        a.push(path_str(dir));
+    }
     a.push("-display".to_string());
-    a.push("none".to_string());
+    a.push(
+        match cfg.display.backend {
+            DisplayBackend::None => "none",
+            DisplayBackend::Cocoa => "cocoa",
+        }
+        .to_string(),
+    );
     a.push("-machine".to_string());
     a.push(format!("pc,accel={}", accel.qemu_name()));
     a.push("-cpu".to_string());
@@ -99,7 +109,19 @@ pub fn args(cfg: &RuntimeConfig, accel: Accel, run: &RunDir) -> Vec<String> {
         "virtio-balloon-pci".into(),
     ]);
     if cfg.devices.graphics {
-        a.extend(["-device".into(), "virtio-gpu-pci".into()]);
+        let gpu = match (cfg.display.width, cfg.display.height) {
+            (Some(w), Some(h)) => format!("virtio-gpu-pci,xres={w},yres={h}"),
+            _ => "virtio-gpu-pci".to_string(),
+        };
+        a.extend(["-device".into(), gpu]);
+        if cfg.display.input {
+            a.extend([
+                "-device".into(),
+                "virtio-keyboard-pci".into(),
+                "-device".into(),
+                "virtio-tablet-pci".into(),
+            ]);
+        }
     }
     if cfg.devices.network {
         a.extend([
@@ -151,6 +173,29 @@ mod tests {
         assert!(cmdline(&c).contains("rdinit=/sbin/aizo-init") && cmdline(&c).ends_with("quiet"));
         let j = args(&c, Accel::Kvm, &run()).join(" ");
         assert!(j.contains("virtio-gpu-pci") && j.contains("restrict=on"));
+    }
+    #[test]
+    fn desktop_display_and_input() {
+        let c = cfg(
+            "firmware_dir='/b/fw'\n[devices]\ngraphics=true\n[display]\nbackend='cocoa'\nwidth=1280\nheight=800\ninput=true\n",
+        );
+        let j = args(&c, Accel::Hvf, &run()).join(" ");
+        assert!(j.contains("-L /b/fw") && j.contains("-display cocoa"));
+        assert!(j.contains("virtio-gpu-pci,xres=1280,yres=800"));
+        assert!(j.contains("virtio-keyboard-pci") && j.contains("virtio-tablet-pci"));
+        assert!(!j.contains("-display none"));
+    }
+    #[test]
+    fn display_validation() {
+        let bad = |x: &str| {
+            RuntimeConfig::from_toml(&format!("[vm]\nkernel='k'\ninitrd='i'\n{x}")).is_err()
+        };
+        assert!(bad("[display]\nbackend='cocoa'\n"));
+        assert!(bad("[devices]\ngraphics=true\n[display]\nwidth=800\n"));
+        assert!(bad(
+            "[devices]\ngraphics=true\n[display]\nwidth=10\nheight=10\n"
+        ));
+        assert!(bad("[display]\ninput=true\n"));
     }
     #[test]
     #[should_panic]

@@ -3,13 +3,15 @@ SHELL := /bin/bash
 CARGO := cargo
 RT    := runtime
 BENCHMARK ?= runtime
+SMOKE_ARGS ?=
 PROFILE ?= virtualization/profiles/tcg-min-128.toml
 AIZO  := $(RT)/target/release/aizo
 AIZO_DEV := $(RT)/target/debug/aizo
 HOST_OS := $(shell uname -s)
-HOST_RUST_PKGS := -p aizo-cli -p aizo-runtime -p aizo-protocol -p aizo-telemetry -p aizo-resource -p aizo-ui
+HOST_RUST_PKGS := -p aizo-host -p aizo-cli -p aizo-runtime -p aizo-protocol -p aizo-telemetry -p aizo-resource -p aizo-ui
 
 .PHONY: doctor fetch configure kernel kernel-debug kernel-baseline kernel-gfx guest-rust rust rust-dev rootfs initramfs build boot desktop \
+        guest-gfx-rust initramfs-gfx app-qemu app app-verify app-smoke app-dmg app-notarize app-all guest-manifest test-app \
         test test-rust test-boot test-isolation test-negative test-gfx test-kernel benchmark report repro-check manifest clean
 
 doctor: rust-dev
@@ -64,7 +66,29 @@ test-negative test-gfx:
 	python3 -I -m unittest discover -v -s tests/integration
 test-kernel:
 	python3 -I tests/kernel/test_kernel.py
-test: test-rust test-boot test-isolation test-negative test-kernel
+# ---- macOS application (M005): guest is built on Linux (make build + scripts/initramfs-gfx.sh), the app on macOS ----
+guest-gfx-rust: guest-rust
+	cd $(RT) && $(CARGO) build --release --target x86_64-unknown-linux-musl -p aizo-shell -p aizo-pulse
+initramfs-gfx: guest-gfx-rust
+	scripts/initramfs-gfx.sh
+guest-manifest:
+	scripts/guest-manifest.sh
+app-qemu:
+	scripts/qemu-macos.sh
+app:
+	scripts/app-assemble.sh
+app-verify:
+	scripts/app-verify.sh
+app-smoke:
+	scripts/app-smoke.sh $(SMOKE_ARGS)
+app-dmg:
+	scripts/app-dmg.sh
+app-notarize:
+	scripts/app-notarize.sh $$(ls -t build/macos/AiZO-*.dmg | head -1)
+app-all: guest-gfx-rust initramfs-gfx app-qemu app app-verify app-smoke app-dmg
+test-app:
+	python3 -I -m unittest discover -v -s tests/app
+test: test-rust test-boot test-isolation test-negative test-kernel test-app
 ifeq ($(BENCHMARK),gfx)
 benchmark:
 	python3 benchmarks/scripts/gfx_bench.py

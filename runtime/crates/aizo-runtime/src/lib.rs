@@ -5,4 +5,4 @@ pub mod hvf;
 pub mod qemu;
 pub mod vm;
 
-pub use config::{Accel, ConfigError, InitKind, RuntimeConfig};
+pub use config::{Accel, ConfigError, DisplayBackend, InitKind, RuntimeConfig};

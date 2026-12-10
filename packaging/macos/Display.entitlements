@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <!-- Hypervisor.framework (HVF): required under the hardened runtime, otherwise hv_vm_create fails. -->
+    <key>com.apple.security.hypervisor</key><true/>
+    <!-- TCG compatibility mode generates x86 host code into a writable+executable buffer (no MAP_JIT on Intel). -->
+    <key>com.apple.security.cs.allow-unsigned-executable-memory</key><true/>
+    <key>com.apple.security.cs.allow-jit</key><true/>
+</dict>
+</plist>

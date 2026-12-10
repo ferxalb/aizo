@@ -33,3 +33,22 @@ Reproducibility: kernel builds export fixed `KBUILD_BUILD_{TIMESTAMP,USER,HOST,V
 
 Copy a profile and set `accel = "hvf"` (macOS Intel) or `"kvm"` (Linux), `allow_emulation = false`. Requesting an
 accelerator the host cannot provide fails with exit code 3; it never falls back to TCG.
+
+## AiZO.app (Milestone 005)
+
+The product is a macOS application bundle; developers no longer need Homebrew QEMU for it. Two machines are involved:
+
+| Where | Command | Result |
+| --- | --- | --- |
+| Linux | `make fetch kernel guest-rust rootfs initramfs initramfs-gfx guest-manifest` | `artifacts/bzImage-min`, `artifacts/initramfs-gfx.cpio.zst`, `artifacts/GUEST.sha256` (copy all three to the Mac) |
+| Intel Mac | `make app-qemu` | pinned QEMU + static deps built from source → `build/macos/qemu-stage` (needs Xcode CLT, python3, network for the first run only) |
+| Intel Mac | `make app` | `build/macos/AiZO.app` (Rust host release build, guest artifacts checked against `GUEST.sha256`, signed, manifest sealed) |
+| Intel Mac | `make app-verify` | static checks: arch, minimum OS, system-only dependencies, signatures, entitlements, payload manifest |
+| Intel Mac | `make app-smoke` (`SMOKE_ARGS=--compat-tcg` for emulation) | boots the real guest from the bundle headlessly, JSON report → `benchmarks/results/m005-app-smoke.jsonl` |
+| Intel Mac | `make app-dmg` | `build/macos/AiZO-<version>.dmg` |
+| Intel Mac | `make app-notarize` | notarize + staple (needs `AIZO_NOTARY_PROFILE` or `AIZO_APPLE_ID/AIZO_TEAM_ID/AIZO_APP_PASSWORD`; exits 3 without them) |
+
+`AIZO_SIGN_IDENTITY="Developer ID Application: …"` switches from the ad-hoc development signature to a distributable one
+(hardened runtime, timestamp). `make test-app` runs the integrity tests anywhere and the bundle tests when `build/macos/AiZO.app`
+exists. Run-time state lives in `~/Library/Application Support/AiZO` and `~/Library/Logs/AiZO`; `AIZO_STATE_DIR` relocates it
+for tests. CI: `.github/workflows/app.yml`. Design: `docs/adr/0017-native-macos-host-app.md`; licenses: `docs/redistribution.md`.

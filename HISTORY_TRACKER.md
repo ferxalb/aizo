@@ -7,12 +7,14 @@ Rule (AGENTS.md #1): numbers must come from raw measurements; label accelerator 
 ---
 
 ## Milestone 001 — Kernel, Runtime and Experimental Validation
+
 - **Date:** 2026-12-09 · **Branch:** `claude/magical-bell-5or1yi` · **Stage:** pre-alpha / systems research
 - **Environment:** Intel Xeon 2.3 GHz, 4 vCPU cloud VM, no `/dev/kvm`; QEMU 8.2.2 **TCG only**. Target Intel iMac **not tested**; HVF/KVM **not run**.
 
 ### Integrated
+
 | Area | Integration |
-|---|---|
+| --- | --- |
 | Upstream inputs | Linux 6.18.67 LTS (sha256 + kernel.org PGP-signed sums), Buildroot 2026.02.3 (sha256 + PGP `.sign`) |
 | Kernel | `-aizo-m001`: tinyconfig + layered fragments (`min`, `debug`, `baseline`), 0 dropped options, no downstream patches; bit-identical rebuild verified |
 | Userspace | Buildroot BR2_EXTERNAL musl + BusyBox initramfs (6.18 headers); static Rust `aizo-init` (PID 1) and `aizo-guest-agent` |
@@ -24,16 +26,19 @@ Rule (AGENTS.md #1): numbers must come from raw measurements; label accelerator 
 | Docs | ADRs 0001–0010, architecture overview, compatibility research, licenses, milestone report |
 
 ### Key results (TCG only)
+
 Kernel+initramfs 4.98 MiB · ready ≈2.1 s emulated · guest idle memory 18–24 MiB · idle host CPU 0.1 % · 30/30 boots per config ·
 min vs upstream-defconfig baseline: ready −28 %, bzImage −67 % · Space create/destroy 159 / 22 ms.
 
 ### Corrections made during the milestone
+
 - Baseline kernel failed the readiness gate (no memcg / user ns) → baseline fixed, re-measured.
 - Toolchain used 6.19.14 headers for a 6.18 kernel → defconfig fixed, rootfs, tests and all benchmarks redone (old data in `benchmarks/results/superseded-6.19-headers/`).
 
 ### Errors encountered (and how each was resolved)
+
 | # | Error | Cause | Resolution |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | 1 | Kernel `tinyconfig` dropped 22 requested options | tinyconfig hides deps (SHMEM, SLUB_TINY, CPU_MITIGATIONS, RELOCATABLE, MISC_FILESYSTEMS); some symbols removed upstream (RANDOM_TRUST_CPU, PROC_PID_CPUSET) | Added `tools/checkconfig.py` audit; fixed fragments; 0 dropped |
 | 2 | Debug kernel dropped 21 KUnit options | Missing `CONFIG_RUNTIME_TESTING_MENU` | Added; rebuilt; 0 dropped |
 | 3 | Graphics smoke test: black 640x480 screendump | With `VT=n` nothing does the initial KMS modeset; identical-mode `FBIOPUT_VSCREENINFO` is a no-op | Forced `FB_ACTIVATE_FORCE` modeset; pixel check passes |
@@ -46,6 +51,7 @@ min vs upstream-defconfig baseline: ready −28 %, bzImage −67 % · Space crea
 | 10 | clippy `-D warnings` failures, one TOML test wrong (`'\n'` literal) | Needless casts, `drop` of a closure, `.ok()` match | Fixed; fmt/clippy/test clean |
 
 ### Limitations
+
 - **Accelerator:** every runtime result is QEMU TCG (software emulation); no HVF/KVM/WHPX run; Intel iMac untested; VT-x/EPT/Unrestricted Guest only *inferred* from `kern.hv_support`.
 - **Performance:** ≤2 s hardware boot target not evaluated; virtualization overhead not measurable; session-to-session drift ≈4 %, so effects <5 % are not claimed; single shared cloud VM; idle-CPU windows only 3 s.
 - **Baseline:** only the upstream `x86_64_defconfig` family, not a distro kernel.
@@ -58,30 +64,37 @@ min vs upstream-defconfig baseline: ready −28 %, bzImage −67 % · Space crea
 - **Scope:** no desktop/compositor/Wayland, networking tests, AI services, installer/DMG, Windows or Apple Silicon.
 
 ### Not verified / open
+
 HVF, KVM, WHPX execution; Intel iMac compatibility; rootfs reproducibility; kselftest `test_memcontrol` (12 failures, unexplained);
 Rust-for-Linux (blocked: no `bindgen`/`rust-src`); persistence on disk, networking, desktop, AI services (deferred).
 
 ### Evidence
+
 `docs/milestone-001-report.md` · `benchmarks/results/SUMMARY.md` · `tests/logs/` · `tests/kernel/` · `docs/adr/` · `docs/artifacts.sha256`
 (commits `fd0394f`, `8273ce7`, `85a4807`)
 
 ### Next
+
 Run full suite + benchmarks on the Intel iMac with HVF; root-cause memcontrol; virtio-blk persistence and `switch_root` Space roots;
 DRM/Wayland graphical profile; capability tokens + host policy engine skeleton.
 
 ## Milestone 001.1 + 002 — Core hardening; first interactive desktop
+
 - Date 2026-12-09 / branch `claude/jolly-bell-bvn7b6` (commits `9266b19`, `e8c6203`, + tracker update) / environment: Linux cloud VM, Intel Xeon 4 vCPU, QEMU 8.2.2 **TCG only** (no KVM/HVF).
 - **Closure status: CLOSED WITH OPEN ITEMS (closure accepted by the project owner, 2026-12-09).** M002 completion criteria (real graphics, real input, >=1 graphical app, real telemetry) are met under TCG only. M001.1 is closed for the memcontrol RCA, test root, HVF procedure and cpu.max diagnosis; it is NOT fully closed for reproducibility, freezer and hardware confirmation (see Open).
 
 ### Integrated
+
 memcontrol RCA + separate ext4 test root (`scripts/testroot.sh`), selftest diagnostics patch, single-variable kernel experiments (`kernel/experiments/`), ADR 0011-0013, `aizo hvf-check` + `tests/hvf/smoke.sh`, AiZO Shell (raw DRM/KMS, evdev, software raster), AiZO Pulse v0, `aizo.services=` init supervision, gfx overlay initramfs, QMP graphical tests, gfx benchmark + report scripts, Makefile (restored).
 
 ### Key results (all TCG; 5-10 runs = preliminary)
+
 - 12 memcontrol failures explained: 9 swap files absent (SWAP=n), 1 tmpfs page cache, 1 selftest `is_swap_enabled()` bug, 1 missing lo + /etc/hosts. No kernel defect found. min/low residual flakiness = shared-fd race in test (same on upstream-config kernel).
 - cpu.max: selftest `get_config_hz()` falls back to 1000 without /proc/config.gz; with IKCONFIG max 5/5, nested 4/5.
 - Desktop: first frame ~2.9 s guest uptime (1024x768), 5 resolutions + 5 boot cycles pass, 128 MiB guest boots desktop 5/5, Pulse overhead not measurable at n=5. Details: `docs/m001.1-report.md`, `docs/m002-report.md`.
 
 ### Errors found and fixed (process and tooling)
+
 - M001 never committed its Makefile (bare `Makefile` rule in .gitignore) -> negation added, Makefile recreated.
 - Kernel variant UPROBES silently dropped (needs PERF_EVENTS+FTRACE+UPROBE_EVENTS); caught because the bzImage was byte-identical to min.
 - testroot: `ln -sf busybox bin/busybox` overwrote the real binary (ELOOP); missing /mnt, landlock helper binaries, /etc/hosts; audit test regex needed original binary basenames.
@@ -94,9 +107,11 @@ memcontrol RCA + separate ext4 test root (`scripts/testroot.sh`), selftest diagn
 - First commit included a stray `.pyc`; removed in follow-up commit (still in history of `9266b19`).
 
 ### Corrections to earlier records
+
 M001 "cpu.max flaky under TCG" was wrong (deterministic 5/5 failure, HZ-fallback cause). M001 `baseline` kernel lacks CONFIG_CFS_BANDWIDTH, so it is not capability-equivalent. M001 "memcontrol unresolved/initramfs page cache" superseded by the RCA. M001 numbers are not overwritten.
 
 ### Not verified / open
+
 - HVF/KVM execution (host BLOCKED, verified) and hardware re-run of memcg min/low, cpu.max nested, freezer.
 - Freezer ptrace/stopped intermittency: cause not isolated.
 - Initramfs reproducibility: rebuilt `initramfs-min` d2aa5d10 != M001 37b081a1, not investigated; second-dir Rust build, second Buildroot build, repro-check extension not done.
@@ -106,20 +121,24 @@ M001 "cpu.max flaky under TCG" was wrong (deterministic 5/5 failure, HZ-fallback
 - Runtime resolution change inside the guest not tested (boot-time mode only).
 
 ### Evidence
+
 `docs/m001.1-memcontrol-rca.md`, `docs/m001.1-report.md`, `docs/m002-report.md`, `docs/hvf-smoke-procedure.md`, ADR 0011-0013, `tests/kernel/{memcg,ksft}/`, `benchmarks/results/20261209T224506Z-gfx/`, `docs/screenshots/m002/`.
 
 ### Next
+
 Run on the Intel iMac with HVF (`tests/hvf/smoke.sh`, then ksft + gfx bench); investigate initramfs hash drift; rebuild production rootfs and re-run regression suites; evaluate Profile B/C; profile shell CPU in file/render phases.
 
 ---
 
 ## Milestone 003 — Native UI Kit (`aizo-ui`) & Desktop Evolution
+
 - **Date:** 2026-12-09 · **Branch:** `main` · **Stage:** pre-alpha / native UI framework & desktop refinement
 - **Environment:** Linux cloud VM (`Linux-6.18.65-x86_64`), 2 logical CPUs, no `/dev/kvm`; QEMU 8.2.2 **TCG only**. HVF/KVM **not run**. Benchmarks: 5 runs/config (**PRELIMINARY**, `<30`).
 
 ### Integrated
+
 | Area | Integration |
-|---|---|
+| --- | --- |
 | UI Framework | New `#![forbid(unsafe_code)]` workspace crate `runtime/crates/aizo-ui` (`geom`, `tokens`, `font`, `surface`, `icon`, `layout`, `material`, `widgets`, `gallery`), single external dep `ab_glyph` `0.2.32` (+ `ttf-parser` `0.25.1`, pure safe Rust) |
 | Design System | Centralized semantic tokens (Dark `#0C0C0E / #1C1C20 / #2C2C32 / #F2F2F5 / #587CFF`, Light `#F5F5F7 / #FFFFFF / #E6E6EB / #18181B / #345DE6`), 4-pt spacing, rounded geometry, hairline borders, restrained shadows, zero green branding |
 | Typography | Bundled minimal variants of **OpenMono** (`v1.001`, Anomaly, SIL OFL 1.1) and **Inter** (`v4.1`, rsms, SIL OFL 1.1) (`Regular` + `SemiBold` + OFL notices in `graphics/fonts/`, installed to `/usr/share/fonts/aizo/` in gfx overlay only); bounded 2,048-glyph cache + 8×16 bitmap fallback |
@@ -129,6 +148,7 @@ Run on the Intel iMac with HVF (`tests/hvf/smoke.sh`, then ksft + gfx bench); in
 | Docs | ADR 0014 (`docs/adr/0014-native-ui-kit.md`), `docs/m003-ui-kit-report.md`, `docs/ui-kit.md`, updated `docs/licenses.md`, `docs/licenses/rust-crates.csv`, `versions.env`, `graphics/README.md`, `docs/architecture/overview.md`, `README.md` |
 
 ### Key results (QEMU 8.2.2 TCG, 2 vCPU, `1024×768`, 256 MiB guest, `n = 5` = PRELIMINARY)
+
 - **Before vs after renderer optimization** (pre-rendered wallpaper scanline cache + shadow interior band skipping in `aizo-ui/src/surface.rs`):
   - `window_move` frame mean: `178.8 ms` → **`22.39 ms`** (`blur-on`, **8.0× faster**), guest CPU `76.0%` → **`14.1%`**.
   - `terminal` frame mean: `183.8 ms` → **`25.27 ms`** (`blur-on`, **7.3× faster**).
@@ -139,22 +159,27 @@ Run on the Intel iMac with HVF (`tests/hvf/smoke.sh`, then ksft + gfx bench); in
 - **Validation:** `make test-rust` (57 tests, `fmt`, `clippy -D warnings`) pass; `tests/gfx/test_desktop.py Desktop.test_interactive_desktop` passes (`29.4 s`, `fonts=4`, `blur=true`, real Pulse telemetry, Dark ↔ Light switch, graceful shutdown); 20/20 benchmark runs clean.
 
 ### Errors found and fixed during the milestone
+
 - Per-frame software-FPU `sqrt`/`sin` in `draw_wallpaper` and full-interior alpha blending in `draw_shadow` caused `178 ms` `window_move` frames under TCG → caught by benchmarking, fixed with `Surface::wallpaper_cache` scanline blits and 4-band exterior shadow clipping (7.3×–16.7× speedup).
 - Rounded corner clip leak in `draw_material_backdrop` and gallery scroll range clipping → fixed after inspecting native PNG renders.
 
 ### Not verified / open
+
 - HVF/KVM execution (no `/dev/kvm` on host); `<30` runs per benchmark config (preliminary).
 - Test `initramfs-min.cpio.zst` assembled with `busybox-static` + `guest/rootfs-overlay` to avoid a full Buildroot toolchain rebuild in this session (`make rootfs` unchanged).
 - Multi-resolution (`test_resolutions`) and repeated-boot (`test_repeated_boot_cycles`) suites not re-run after M003 changes.
 - Wayland/X11 application compatibility remains deferred (ADR 0012).
 
 ### Evidence
+
 `docs/adr/0014-native-ui-kit.md` · `docs/m003-ui-kit-report.md` · `docs/ui-kit.md` · `benchmarks/results/20261209T235545Z-gfx/` · `benchmarks/results/20261210T000623Z-gfx/` · `docs/screenshots/m003/`
 
 ### Next
+
 Run full regression + 30-run benchmarks on hardware-accelerated KVM/HVF; run `test_resolutions` and `test_repeated_boot_cycles`; rebuild production rootfs via `make rootfs`; evaluate Wayland client compatibility path (ADR 0012).
 
 ---
+
 ## Milestone 004 — Native Composition & Material Engine
 
 - **Date** 2026-12-10. Baseline `7a9efcedc01a030f08eb7b03dbdfa206b026afd7`. Matched runs used QEMU 10.0.13 TCG on Linux 6.18.64 with a two-CPU quota, one guest vCPU, 256 MiB guest RAM, and page flips.
@@ -165,7 +190,7 @@ Run full regression + 30-run benchmarks on hardware-accelerated KVM/HVF; run `te
 Medians of two active runs per shell with blur enabled at 1024×768.
 
 | Workload | Mean frame ms, M003 → M004 | Frame p95 ms, M003 → M004 |
-|---|---:|---:|
+| --- | ---: | ---: |
 | Window movement | 7.54 → 7.42 | 10.16 → 9.62 |
 | Terminal | 8.22 → 5.84 | 12.07 → 9.24 |
 | File browsing | 11.20 → 9.81 | 16.02 → 14.81 |
@@ -208,7 +233,7 @@ Render stress still regresses in mean and p95 frame time. KVM and HVF were unava
 ### Preliminary results (8 interleaved rounds per configuration, TCG)
 
 | render_workload | Frame mean ms, M003 → M004 → M004.1 | Frame p95 ms, M003 → M004 → M004.1 |
-|---|---:|---:|
+| --- | ---: | ---: |
 | Blur on | 18.50 → 17.23 → 10.83 | 26.77 → 25.02 → 16.81 |
 | Blur off | 15.08 → 13.87 → 9.62 | 22.30 → 18.83 → 15.16 |
 
@@ -258,6 +283,56 @@ Render stress still regresses in mean and p95 frame time. KVM and HVF were unava
 - Complete 30 matched rounds and the resolution idle runs with `benchmarks/scripts/gfx_matched.py`.
 - Resolve the terminal blur-off p95.
 - Re-run on KVM or HVF.
+
+---
+
+---
+
+## Milestone 005 — Native Host Application (`AiZO.app`) [IN PROGRESS — PAUSED FOR HANDOFF]
+
+- **Date:** 2026-12-10 · **Branch:** `main` · **Start:** `3326b99`
+- **Host environment (partial):** macOS 26.7.1 (`Darwin 25.6.0`, `x86_64`), `Intel(R) Core(TM) i5-10400F CPU @ 2.90GHz`, `kern.hv_support = 1`, Xcode CLT (`clang 21.0.0`), `rustc 1.100.1`. Session stopped before completing the macOS QEMU build, app assembly, DMG packaging, and HVF smoke/resource runs so the user can finish in another environment.
+
+### Integrated so far
+
+| Area | Integration |
+| --- | --- |
+| Runtime extensions | `aizo-runtime` (`config.rs`, `qemu.rs`, `lib.rs`): additive, default-off `DisplayBackend` (`None` / `Cocoa`), `[display]` (`backend`, `width`, `height`, `input`), and `vm.firmware_dir` (`-L <dir>`). Headless CLI behavior unchanged. |
+| Host application (`aizo-host`) | New workspace crate (`aizo-app` binary, shipped as `Contents/MacOS/AiZO`): bundle layout & outside-bundle state dirs (`~/Library/Application Support/AiZO`, `~/Library/Logs/AiZO`, `AIZO_STATE_DIR`), self-contained FIPS 180-4 SHA-256 + `manifest.json` verification, `aizo-runtime` orchestration, CoreFoundation modal alerts, single-instance `flock`, `--reaper` watchdog + stale-run sweep, explicit `Accelerated` (HVF/KVM) vs `CompatTcg` modes, `--smoke` headless acceptance mode, `ps` resource sampler. |
+| Pinned QEMU & deps (`versions.env`) | Pinned `MACOS_MIN_VERSION=12.0`, `QEMU_VERSION=11.1.4`, `GLIB_VERSION=2.90.2`, `PIXMAN_VERSION=0.46.4`, `PCRE2_VERSION=10.49`, `LIBFFI_VERSION=3.8.3`, `PROXY_LIBINTL_VERSION=0.5`, and build-only venv tools (`ninja==1.13.0`, `pkgconf==2.4.3.post2`). |
+| Packaging & scripts | `scripts/qemu-macos.sh` (static deps + QEMU `--without-default-features --enable-cocoa --enable-hvf --enable-tcg`), `scripts/app-assemble.sh`, `scripts/app-sign.sh`, `scripts/app-verify.sh`, `scripts/app-dmg.sh`, `scripts/app-notarize.sh`, `scripts/app-smoke.sh`, `scripts/guest-manifest.sh`, `scripts/common.sh` (`sysctl -n hw.ncpu` fallback); `packaging/macos/{Info.plist.in,Display-Info.plist.in,AiZO.entitlements,Display.entitlements,make_manifest.py,make_icon.py}`. |
+| CI & build targets | `Makefile` (`guest-gfx-rust`, `initramfs-gfx`, `guest-manifest`, `app-qemu`, `app`, `app-verify`, `app-smoke`, `app-dmg`, `app-notarize`, `app-all`, `test-app`); `.github/workflows/app.yml` (Linux guest build + `macos-15-intel` app assembly/TCG smoke/DMG). |
+| Tests & Docs | `tests/app/test_app.py` (manifest integrity + assembled bundle checks); `docs/adr/0017-native-macos-host-app.md`, `docs/redistribution.md`, `docs/m005-report.md`, `docs/build.md`. |
+
+### Verified so far
+
+- `make test-rust`: `cargo fmt --check`, `cargo clippy ... -- -D warnings`, and **61 Rust unit tests passed** (`aizo-cli` 2, `aizo-host` 12, `aizo-protocol` 4, `aizo-resource` 2, `aizo-runtime` 19, `aizo-telemetry` 3, `aizo-ui` 19; 0 failed).
+- `make test-app`: **4 passed** (`ManifestIntegrity` on synthetic `Contents/`), **3 skipped** (`AssembledBundle`, awaiting `build/macos/AiZO.app`).
+- `packaging/macos/make_icon.py`: verified `iconutil` `.icns` generation.
+- `scripts/guest-manifest.sh`: generated `artifacts/GUEST.sha256` from the existing `artifacts/bzImage-min` and `artifacts/initramfs-gfx.cpio.zst`.
+
+### Errors encountered during setup
+
+- Homebrew dropped Intel x86_64 bottles (`ninja`/`pkgconf` failed); resolved in `scripts/qemu-macos.sh` by installing pinned `ninja` and `pkgconf` into `build/macos/venv` and `meson` from QEMU's bundled wheel (`python/wheels/meson-*.whl`).
+- Python `pkgconf` wrapper printed debug lines to stdout; resolved by symlinking the underlying `pkgconf` binary directly as `pkg-config`.
+- `glib` 2.90.2 wrap-mode `nodownload` failed on missing `intl` fallback; resolved by pinning `proxy-libintl` 0.5 in `versions.env` and pre-staging it into `glib-2.90.2/subprojects/packagecache/`.
+- `scripts/qemu-macos.sh` was cancelled mid-run (`task-142`) at user request before finishing `pcre2`/`pixman`/`glib`/`qemu`.
+
+### Not verified / open (to finish in next environment)
+
+- Complete `make app-qemu`, `make app`, `make app-verify`, `make app-dmg`.
+- Run `make app-smoke` (HVF on real Intel Mac hardware, plus `--compat-tcg` if needed) and `make test-app` (all 7 tests, 0 skipped) to record measured boot/desktop/resource numbers in `benchmarks/results/m005-app-smoke.jsonl`.
+- Interactive Cocoa window launch (`open build/macos/AiZO.app`) verification: graphical boot, keyboard/pointer input, graceful quit, zero orphaned `qemu-system-x86_64` / `AiZO` processes.
+- Developer ID code signing + `make app-notarize` (when Apple signing/notary credentials are configured).
+- Existing headless/gfx regression suites (`make test-boot`, `make test-isolation`, `make test-negative`, `make test-gfx`) against the assembled environment.
+
+### Evidence
+
+`docs/adr/0017-native-macos-host-app.md` · `docs/redistribution.md` · `docs/m005-report.md` · `docs/build.md` · `.github/workflows/app.yml` · `runtime/crates/aizo-host/` · `packaging/macos/` · `tests/app/test_app.py`
+
+### Next
+
+Finish building and verifying on the target environment (`make app-qemu && make app && make app-verify && make app-smoke && make app-dmg && make test-app`) and record the measured HVF results in `docs/m005-report.md` and `HISTORY_TRACKER.md`.
 
 ---
 

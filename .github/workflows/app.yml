@@ -1,0 +1,106 @@
+# AiZO.app pipeline (M005): guest is built on Linux, the application is assembled on an Intel macOS runner.
+# Generated binaries are uploaded as workflow artifacts only; nothing is committed (AGENTS.md #8).
+name: app
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  guest:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Host packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential bison flex bc libelf-dev libssl-dev cpio zstd rsync file unzip \
+            perl python3 curl gnupg musl-tools libcap-dev qemu-system-x86
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-unknown-linux-musl
+          components: rustfmt, clippy
+      - uses: actions/cache@v4
+        with:
+          path: build/dl
+          key: guest-dl-${{ hashFiles('versions.env') }}
+      - name: Rust checks (fmt, clippy, tests)
+        run: make test-rust
+      - name: Build guest (kernel, rootfs, graphical initramfs)
+        run: |
+          make fetch kernel guest-rust rootfs initramfs
+          make initramfs-gfx guest-manifest
+      - name: Headless + graphics regression tests
+        run: make test-boot test-negative test-app
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aizo-guest
+          path: |
+            artifacts/bzImage-min
+            artifacts/initramfs-gfx.cpio.zst
+            artifacts/GUEST.sha256
+          if-no-files-found: error
+
+  macos:
+    needs: guest
+    # Last Intel hosted runner image. Hosted macOS runners are VMs: Hypervisor.framework is NOT available there,
+    # so CI can only exercise the labelled TCG compatibility smoke; HVF acceptance needs real Intel Mac hardware.
+    runs-on: macos-15-intel
+    env:
+      AIZO_REQUIRE_PGP: "1"
+      AIZO_SIGN_IDENTITY: ${{ secrets.MACOS_SIGN_IDENTITY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: brew install gnupg
+      - uses: actions/download-artifact@v4
+        with:
+          name: aizo-guest
+          path: artifacts
+      - uses: actions/cache@v4
+        with:
+          path: |
+            build/dl
+            build/macos/deps
+            build/macos/qemu-stage
+          key: qemu-macos-${{ hashFiles('versions.env', 'scripts/qemu-macos.sh') }}
+      - name: Import signing certificate (only when secrets are configured)
+        if: ${{ env.AIZO_SIGN_IDENTITY != '' }}
+        env:
+          P12: ${{ secrets.MACOS_CERT_P12_BASE64 }}
+          P12_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+        run: |
+          KC="$RUNNER_TEMP/aizo.keychain-db"; PW="$(uuidgen)"
+          security create-keychain -p "$PW" "$KC"
+          security set-keychain-settings -lut 21600 "$KC"
+          security unlock-keychain -p "$PW" "$KC"
+          echo "$P12" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security import "$RUNNER_TEMP/cert.p12" -k "$KC" -P "$P12_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$PW" "$KC"
+          security list-keychains -d user -s "$KC" login.keychain
+      - name: Build QEMU from pinned source
+        run: make app-qemu
+      - name: Assemble AiZO.app
+        run: make app
+      - name: Verify bundle (dependency closure, signatures, manifest)
+        run: make app-verify
+      - name: Smoke (TCG compatibility mode; no HVF on hosted runners)
+        run: make app-smoke SMOKE_ARGS=--compat-tcg
+      - name: DMG
+        run: make app-dmg
+      - name: Notarize (only when credentials are configured)
+        if: ${{ env.AIZO_SIGN_IDENTITY != '' }}
+        env:
+          AIZO_APPLE_ID: ${{ secrets.NOTARY_APPLE_ID }}
+          AIZO_TEAM_ID: ${{ secrets.NOTARY_TEAM_ID }}
+          AIZO_APP_PASSWORD: ${{ secrets.NOTARY_APP_PASSWORD }}
+        run: make app-notarize
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AiZO-dmg
+          path: |
+            build/macos/AiZO-*.dmg
+            build/macos/qemu-stage/SOURCES.txt
+            benchmarks/results/m005-app-smoke.jsonl

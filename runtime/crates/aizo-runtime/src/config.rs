@@ -52,6 +52,16 @@ impl Accel {
     }
 }
 
+/// Where the guest's scanout is presented. `None` keeps the guest headless (tests, CI, benchmarks).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum DisplayBackend {
+    #[default]
+    None,
+    /// Application-managed native macOS window (QEMU's Cocoa UI), first presentation path of AiZO.app.
+    Cocoa,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum InitKind {
@@ -112,6 +122,25 @@ pub struct VmSection {
     pub qemu_extra_args: Vec<String>,
     #[serde(default = "d_qemu")]
     pub qemu: String,
+    /// Firmware/data directory passed to QEMU as `-L` (bundled BIOS, option ROMs). Unset = QEMU's built-in search path.
+    #[serde(default)]
+    pub firmware_dir: Option<PathBuf>,
+}
+
+/// Presentation and input. Defaults reproduce the headless M001-M004 behaviour exactly.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DisplaySection {
+    #[serde(default)]
+    pub backend: DisplayBackend,
+    /// Guest scanout size (virtio-gpu `xres`/`yres`). Both or neither.
+    #[serde(default)]
+    pub width: Option<u32>,
+    #[serde(default)]
+    pub height: Option<u32>,
+    /// Attach virtio keyboard + absolute pointer (tablet) so a presenter can forward input.
+    #[serde(default)]
+    pub input: bool,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -147,6 +176,8 @@ pub struct RuntimeConfig {
     pub vm: VmSection,
     #[serde(default)]
     pub devices: DeviceSection,
+    #[serde(default)]
+    pub display: DisplaySection,
     #[serde(default)]
     pub timeouts: TimeoutSection,
     /// Run directory root. All sockets and logs live below it (never outside the project workspace).
@@ -211,6 +242,29 @@ impl RuntimeConfig {
             return Err(ConfigError::Invalid(format!(
                 "qemu_extra_args may not expose host storage/devices: {bad}"
             )));
+        }
+        let d = &self.display;
+        if d.backend != DisplayBackend::None && !self.devices.graphics {
+            return Err(ConfigError::Invalid(
+                "display.backend requires devices.graphics = true".into(),
+            ));
+        }
+        if d.width.is_some() != d.height.is_some() {
+            return Err(ConfigError::Invalid(
+                "display.width and display.height must be set together".into(),
+            ));
+        }
+        if let (Some(w), Some(h)) = (d.width, d.height)
+            && (!(320..=7680).contains(&w) || !(200..=4320).contains(&h))
+        {
+            return Err(ConfigError::Invalid(
+                "display size out of range (320x200 .. 7680x4320)".into(),
+            ));
+        }
+        if (d.width.is_some() || d.input) && !self.devices.graphics {
+            return Err(ConfigError::Invalid(
+                "display.width/height/input require devices.graphics = true".into(),
+            ));
         }
         if self.timeouts.boot_secs == 0 || self.timeouts.shutdown_secs == 0 {
             return Err(ConfigError::Invalid("timeouts must be non-zero".into()));

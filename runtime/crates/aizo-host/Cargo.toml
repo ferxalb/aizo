@@ -1,0 +1,22 @@
+[package]
+name = "aizo-host"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "AiZO.app native host: bundle verification, VM supervision, native display launch"
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+aizo-runtime.workspace = true
+aizo-protocol.workspace = true
+libc.workspace = true
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "aizo-app"
+path = "src/main.rs"
