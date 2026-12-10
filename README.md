@@ -33,7 +33,7 @@ make benchmark && make report
 ```
 
 Host prerequisites: gcc, make, bison, flex, bc, libelf-dev, libssl-dev, cpio, zstd, rsync, perl, python3, curl, gpg,
-rustup (toolchain pinned in `runtime/rust-toolchain.toml`), `qemu-system-x86_64`.
+rustup (latest `stable`, Edition 2024 / MSRV 1.88 in `runtime/rust-toolchain.toml`), `qemu-system-x86_64`.
 `make doctor` lists what is missing. Debian/Ubuntu: see `docs/build.md`.
 
 ## Accelerators — read before trusting a number

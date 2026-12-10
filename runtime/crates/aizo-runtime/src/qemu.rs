@@ -139,9 +139,11 @@ mod tests {
     }
     #[test]
     fn hardware_uses_host_cpu() {
-        assert!(args(&cfg(""), Accel::Kvm, &run())
-            .join(" ")
-            .contains("-cpu host"));
+        assert!(
+            args(&cfg(""), Accel::Kvm, &run())
+                .join(" ")
+                .contains("-cpu host")
+        );
     }
     #[test]
     fn init_selection_and_gfx() {

@@ -221,10 +221,10 @@ impl FontEngine {
         let alt_reg = Self::slot_index(alt_family, FontWeight::Regular);
 
         for slot in [primary, fallback_weight, alt_same, alt_reg] {
-            if let Some(face) = &self.faces[slot] {
-                if face.glyph_id(ch).0 != 0 || ch.is_whitespace() {
-                    return Some(slot);
-                }
+            if let Some(face) = &self.faces[slot]
+                && (face.glyph_id(ch).0 != 0 || ch.is_whitespace())
+            {
+                return Some(slot);
             }
         }
         None
@@ -268,10 +268,11 @@ impl FontEngine {
                 };
                 let sf = face.as_scaled(PxScale::from(style.size));
                 let gid = face.glyph_id(ch);
-                if let Some((pslot, pgid)) = prev {
-                    if pslot == slot && style.family == FontFamily::Sans {
-                        x += sf.kern(pgid, gid);
-                    }
+                if let Some((pslot, pgid)) = prev
+                    && pslot == slot
+                    && style.family == FontFamily::Sans
+                {
+                    x += sf.kern(pgid, gid);
                 }
                 x += sf.h_advance(gid);
                 prev = Some((slot, gid));
@@ -360,10 +361,10 @@ impl FontEngine {
                     alpha: Vec::new(),
                 }
             };
-            if self.cache.len() >= MAX_CACHED_GLYPHS {
-                if let Some(old) = self.fifo.pop_front() {
-                    self.cache.remove(&old);
-                }
+            if self.cache.len() >= MAX_CACHED_GLYPHS
+                && let Some(old) = self.fifo.pop_front()
+            {
+                self.cache.remove(&old);
             }
             self.fifo.push_back(key);
             self.cache.insert(key, cg);
@@ -396,14 +397,13 @@ impl FontEngine {
 
         for ch in text.chars() {
             if let Some(slot) = self.resolve_slot(style, ch) {
-                if style.family == FontFamily::Sans {
-                    if let (Some((pslot, pgid)), Some(face)) = (prev, &self.faces[slot]) {
-                        if pslot == slot {
-                            let sf = face.as_scaled(PxScale::from(style.size));
-                            let gid = face.glyph_id(ch);
-                            pen_x += sf.kern(pgid, gid);
-                        }
-                    }
+                if style.family == FontFamily::Sans
+                    && let (Some((pslot, pgid)), Some(face)) = (prev, &self.faces[slot])
+                    && pslot == slot
+                {
+                    let sf = face.as_scaled(PxScale::from(style.size));
+                    let gid = face.glyph_id(ch);
+                    pen_x += sf.kern(pgid, gid);
                 }
                 let gid = self.faces[slot].as_ref().map(|f| f.glyph_id(ch));
                 let adv = if let Some(cg) = self.get_or_rasterize(slot, style.size, ch) {

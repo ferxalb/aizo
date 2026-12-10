@@ -6,11 +6,11 @@
 use crate::input::{self, Ev};
 use crate::sys;
 use aizo_ui::{
+    DrawCtx, Elevation, FontEngine, GalleryEvent, GalleryState, Icon, Insets, Material,
+    MaterialDepth, MaterialEngine, Radius, Rect, Spacing, SplitPane, Surface, TextStyle, Theme,
+    ThemeMode, TypeScale, VStack, WINDOW_TITLE_H, WidgetState, WindowChromeLayout,
     draw_captured_popover, draw_card, draw_icon, draw_icon_button, draw_list_item, draw_scrollbar,
-    draw_separator, draw_text_input, draw_window_frame, DrawCtx, Elevation, FontEngine,
-    GalleryEvent, GalleryState, Icon, Insets, Material, MaterialDepth, MaterialEngine, Radius,
-    Rect, Spacing, SplitPane, Surface, TextStyle, Theme, ThemeMode, TypeScale, VStack, WidgetState,
-    WindowChromeLayout, WINDOW_TITLE_H,
+    draw_separator, draw_text_input, draw_window_frame,
 };
 use std::io::BufRead;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -527,14 +527,14 @@ impl Ui {
         {
             return;
         }
-        if let Some(i) = id {
-            if let Some(pos) = self.windows.iter().position(|w| w.id == i) {
-                let mut w = self.windows.remove(pos);
-                w.minimized = false;
-                let wr = w.r;
-                self.windows.push(w);
-                self.dmg_window(wr);
-            }
+        if let Some(i) = id
+            && let Some(pos) = self.windows.iter().position(|w| w.id == i)
+        {
+            let mut w = self.windows.remove(pos);
+            w.minimized = false;
+            let wr = w.r;
+            self.windows.push(w);
+            self.dmg_window(wr);
         }
         if self.focus != id {
             let rects: Vec<Rect> = self
@@ -987,13 +987,13 @@ impl Ui {
                 }
                 return Action::None;
             }
-            if let Some(c) = input::keychar(code, self.shift) {
-                if self.launcher_query.len() < 32 {
-                    let old_r = self.menu_rect();
-                    self.launcher_query.push(c);
-                    let new_r = self.menu_rect();
-                    self.dmg(old_r.union(new_r).expand(SHADOW_PAD));
-                }
+            if let Some(c) = input::keychar(code, self.shift)
+                && self.launcher_query.len() < 32
+            {
+                let old_r = self.menu_rect();
+                self.launcher_query.push(c);
+                let new_r = self.menu_rect();
+                self.dmg(old_r.union(new_r).expand(SHADOW_PAD));
             }
             return Action::None;
         }
@@ -1024,11 +1024,11 @@ impl Ui {
                     redraw = true;
                 } else if code == input::KEY_BACKSPACE {
                     redraw = w.con.input.pop().is_some();
-                } else if let Some(c) = input::keychar(code, self.shift) {
-                    if w.con.input.len() < 200 {
-                        w.con.input.push(c);
-                        redraw = true;
-                    }
+                } else if let Some(c) = input::keychar(code, self.shift)
+                    && w.con.input.len() < 200
+                {
+                    w.con.input.push(c);
+                    redraw = true;
                 }
             }
             Kind::Files => {
@@ -1067,26 +1067,26 @@ impl Ui {
     pub fn drain_console(&mut self) {
         let mut dirty = Rect::default();
         for w in &mut self.windows {
-            if let Ok(mut g) = w.con.inbox.lock() {
-                if !g.is_empty() {
-                    for l in g.iter().take(40) {
-                        self.events.push(format!("console-out {l}"));
-                    }
-                    w.con.lines.append(&mut g);
-                    if self
-                        .drag_content
-                        .as_ref()
-                        .is_some_and(|entry| entry.id == w.id)
-                    {
-                        self.drag_content = None;
-                    }
-                    let n = w.con.lines.len();
-                    if n > 500 {
-                        w.con.lines.drain(..n - 500);
-                    }
-                    if !w.minimized {
-                        dirty = dirty.union(WindowChromeLayout::compute(w.r).content);
-                    }
+            if let Ok(mut g) = w.con.inbox.lock()
+                && !g.is_empty()
+            {
+                for l in g.iter().take(40) {
+                    self.events.push(format!("console-out {l}"));
+                }
+                w.con.lines.append(&mut g);
+                if self
+                    .drag_content
+                    .as_ref()
+                    .is_some_and(|entry| entry.id == w.id)
+                {
+                    self.drag_content = None;
+                }
+                let n = w.con.lines.len();
+                if n > 500 {
+                    w.con.lines.drain(..n - 500);
+                }
+                if !w.minimized {
+                    dirty = dirty.union(WindowChromeLayout::compute(w.r).content);
                 }
             }
         }
@@ -1765,10 +1765,10 @@ fn draw_console(ctx: &mut DrawCtx<'_>, content: Rect, con: &Console, active: boo
 
 fn draw_drag_content(ctx: &mut DrawCtx<'_>, win: &Window, cached: &mut Option<DragContent>) {
     let local = Rect::new(0, 0, win.r.width(), win.r.height());
-    if let Some(entry) = cached.as_ref() {
-        if entry.id != win.id || entry.theme != ctx.theme.mode || entry.pixels.bounds() != local {
-            *cached = None;
-        }
+    if let Some(entry) = cached.as_ref()
+        && (entry.id != win.id || entry.theme != ctx.theme.mode || entry.pixels.bounds() != local)
+    {
+        *cached = None;
     }
     let entry = cached.get_or_insert_with(|| {
         let mut pixels = Surface::new(local.width(), local.height(), ctx.theme.colors.surface);

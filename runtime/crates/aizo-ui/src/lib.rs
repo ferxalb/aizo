@@ -19,14 +19,14 @@ pub mod widgets;
 pub use font::{FontEngine, FontFamily, FontWeight, LineMetrics, TextStyle, TypeScale};
 pub use gallery::{GalleryEvent, GalleryState};
 pub use geom::{Insets, Point, Rect, Size};
-pub use icon::{draw_icon, Icon};
+pub use icon::{Icon, draw_icon};
 pub use layout::{Align, Grid, HStack, SplitPane, VStack};
 pub use material::{BlurPolicy, Material, MaterialDepth, MaterialEngine};
 pub use surface::Surface;
 pub use tokens::{Color, Elevation, Opacity, Palette, Radius, Spacing, Theme, ThemeMode};
 pub use widgets::{
-    draw_button, draw_captured_popover, draw_card, draw_dialog, draw_icon_button, draw_list_item,
-    draw_popover, draw_scrollbar, draw_segmented_control, draw_separator, draw_text_input,
-    draw_toggle, draw_window_frame, ButtonVariant, DrawCtx, WidgetState, WindowChromeLayout,
-    WINDOW_TITLE_H,
+    ButtonVariant, DrawCtx, WINDOW_TITLE_H, WidgetState, WindowChromeLayout, draw_button,
+    draw_captured_popover, draw_card, draw_dialog, draw_icon_button, draw_list_item, draw_popover,
+    draw_scrollbar, draw_segmented_control, draw_separator, draw_text_input, draw_toggle,
+    draw_window_frame,
 };

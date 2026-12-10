@@ -1,7 +1,7 @@
 //! Boot-time readiness checks. `Ready.ready` is true only if every check passed; the AIZO_READY
 //! console marker is printed only in that case.
 use crate::sys;
-use aizo_protocol::{Check, Ready, AGENT_PORT_NAME};
+use aizo_protocol::{AGENT_PORT_NAME, Check, Ready};
 use std::fs;
 use std::io::Read;
 

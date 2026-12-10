@@ -3,8 +3,9 @@
 ## Host prerequisites
 
 Debian/Ubuntu: `sudo apt-get install build-essential bison flex bc libelf-dev libssl-dev cpio zstd rsync file unzip
-perl python3 curl gnupg qemu-system-x86 musl-tools libcap-dev` plus rustup (`curl https://sh.rustup.rs | sh`; the pinned
-toolchain 1.97.0 and the musl target install automatically from `runtime/rust-toolchain.toml`).
+perl python3 curl gnupg qemu-system-x86 musl-tools libcap-dev` plus rustup (`curl https://sh.rustup.rs | sh`; uses
+latest `stable` with Edition 2024 / MSRV 1.88 via `runtime/rust-toolchain.toml`; `make guest-rust` additionally requires
+`rustup target add x86_64-unknown-linux-musl`).
 macOS Intel: Homebrew `qemu` (must show `hvf` in `qemu-system-x86_64 -accel help`), `bison flex gnu-sed coreutils`;
 the *kernel and Buildroot builds are Linux-hosted* — build them on Linux (or in a Linux VM/container) and copy
 `artifacts/` to the Mac; the Rust CLI and QEMU run natively on macOS.

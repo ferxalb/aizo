@@ -71,7 +71,7 @@ pub fn next_signal(fd: i32, timeout_ms: i32) -> Option<i32> {
         return None;
     }
     let mut info = [0u8; 128]; // sizeof(struct signalfd_siginfo) == 128
-                               // SAFETY: buffer is 128 writable bytes, the exact size read(2) must be given for signalfd.
+    // SAFETY: buffer is 128 writable bytes, the exact size read(2) must be given for signalfd.
     let n = unsafe { libc::read(fd, info.as_mut_ptr().cast(), info.len()) };
     if n != 128 {
         return None;

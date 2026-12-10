@@ -3,7 +3,7 @@
 use crate::config::{Accel, RuntimeConfig};
 use crate::host::{AccelError, HostInfo};
 use crate::qemu::{self, RunDir};
-use aizo_protocol::{decode, encode, Event, Ready, Request};
+use aizo_protocol::{Event, Ready, Request, decode, encode};
 use std::io::{Read, Write};
 use std::os::unix::fs::DirBuilderExt;
 use std::os::unix::net::UnixStream;
@@ -211,7 +211,7 @@ impl Vm {
                         std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
                     ) =>
                 {
-                    return Ok(None)
+                    return Ok(None);
                 }
                 // QEMU resets the socket when it exits (or before the guest opens the port): drop the
                 // connection and let the caller re-check process state / reconnect.
@@ -268,20 +268,20 @@ impl Vm {
                 self.conn = None;
                 continue;
             }
-            if let Some(line) = self.read_line(Duration::from_millis(20))? {
-                if let Ok(Event::Ready(r)) = decode::<Event>(&line) {
-                    let took = self.spawned.elapsed();
-                    if !r.ready {
-                        let bad = r
-                            .checks
-                            .iter()
-                            .filter(|c| !c.ok)
-                            .map(|c| format!("{}: {}", c.name, c.detail))
-                            .collect();
-                        return Err(VmError::NotReady(bad));
-                    }
-                    return Ok((r, took));
+            if let Some(line) = self.read_line(Duration::from_millis(20))?
+                && let Ok(Event::Ready(r)) = decode::<Event>(&line)
+            {
+                let took = self.spawned.elapsed();
+                if !r.ready {
+                    let bad = r
+                        .checks
+                        .iter()
+                        .filter(|c| !c.ok)
+                        .map(|c| format!("{}: {}", c.name, c.detail))
+                        .collect();
+                    return Err(VmError::NotReady(bad));
                 }
+                return Ok((r, took));
             }
         }
     }
@@ -433,9 +433,5 @@ pub fn host_proc_stats(pid: u32) -> Option<HostProcStats> {
 pub fn clk_tck() -> u64 {
     // SAFETY: sysconf with a valid constant has no memory-safety preconditions.
     let v = unsafe { libc::sysconf(libc::_SC_CLK_TCK) };
-    if v > 0 {
-        v as u64
-    } else {
-        100
-    }
+    if v > 0 { v as u64 } else { 100 }
 }

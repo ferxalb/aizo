@@ -371,7 +371,15 @@ fn oom_test(c: &mut Vec<Check>, l: &SpaceLimits) {
                 .lines()
                 .find_map(|l| l.strip_prefix("oom_kill ")?.parse::<u64>().ok())
                 .unwrap_or(0);
-            ck(c, "oom_contained", sig == Some(libc::SIGKILL) && kills >= 1, format!("child killed by signal {sig:?}, memory.events oom_kill={kills}, limit {} B, tried 64 MiB", lim.memory_max_bytes));
+            ck(
+                c,
+                "oom_contained",
+                sig == Some(libc::SIGKILL) && kills >= 1,
+                format!(
+                    "child killed by signal {sig:?}, memory.events oom_kill={kills}, limit {} B, tried 64 MiB",
+                    lim.memory_max_bytes
+                ),
+            );
             let after = std::fs::read_to_string("/proc/meminfo")
                 .ok()
                 .and_then(|m| aizo_telemetry::MemInfo::parse(&m));

@@ -16,7 +16,7 @@ const TILE: usize = 64;
 fn indices() -> Vec<u8> {
     let (wf, hf) = (W as f32, H as f32);
     let mut out = vec![0u8; W * H];
-    for (y, row) in out.chunks_exact_mut(W).enumerate() {
+    for (y, row) in out.as_chunks_mut::<W>().0.iter_mut().enumerate() {
         let yn = y as f32 / hf;
         for (x, pixel) in row.iter_mut().enumerate() {
             let xn = x as f32 / wf;
@@ -43,15 +43,15 @@ fn unrolled_rows(dst: &mut [u32], idx: &[u8], pal: &[u32; 181], r: Rect) {
     for y in r.y0 as usize..r.y1 as usize {
         let range = y * W + r.x0 as usize..y * W + r.x1 as usize;
         let (d, i) = (&mut dst[range.clone()], &idx[range]);
-        let mut dc = d.chunks_exact_mut(8);
-        let mut ic = i.chunks_exact(8);
-        for (d8, i8) in (&mut dc).zip(&mut ic) {
-            let v = u64::from_le_bytes(i8.try_into().unwrap());
+        let (dc, d_rem) = d.as_chunks_mut::<8>();
+        let (ic, i_rem) = i.as_chunks::<8>();
+        for (d8, i8) in dc.iter_mut().zip(ic.iter()) {
+            let v = u64::from_le_bytes(*i8);
             for (k, d) in d8.iter_mut().enumerate() {
                 *d = pal[((v >> (8 * k)) & 0xff) as usize];
             }
         }
-        for (d, &i) in dc.into_remainder().iter_mut().zip(ic.remainder()) {
+        for (d, &i) in d_rem.iter_mut().zip(i_rem) {
             *d = pal[i as usize];
         }
     }
@@ -70,7 +70,7 @@ fn runs(idx: &[u8]) -> Runs {
         row_first: vec![],
         values: vec![],
     };
-    for row in idx.chunks_exact(W) {
+    for row in idx.as_chunks::<W>().0 {
         r.row_first.push(r.starts.len() as u32);
         for (x, &v) in row.iter().enumerate() {
             if x == 0 || row[x - 1] != v {
@@ -193,7 +193,10 @@ fn time(name: &str, bytes: usize, rounds: usize, mut f: impl FnMut(Rect)) {
         }
     }
     let per = start.elapsed().as_nanos() as f64 / (rounds * path.len()) as f64 / 1000.0;
-    println!("{{\"variant\":\"{name}\",\"retained_bytes\":{bytes},\"mean_us_per_600x366\":{per:.2},\"draws\":{}}}", rounds * path.len());
+    println!(
+        "{{\"variant\":\"{name}\",\"retained_bytes\":{bytes},\"mean_us_per_600x366\":{per:.2},\"draws\":{}}}",
+        rounds * path.len()
+    );
 }
 
 fn main() {

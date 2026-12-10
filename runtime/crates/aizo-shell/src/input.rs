@@ -1,6 +1,6 @@
 //! evdev input: discovers /dev/input/event* devices (virtio-input keyboard + tablet/mouse under QEMU), turns raw
 //! `struct input_event`s into high-level events. No device is grabbed; reading is non-blocking.
-use crate::sys::{self, ioc, IOC_READ, IOC_WRITE};
+use crate::sys::{self, IOC_READ, IOC_WRITE, ioc};
 
 const EV_KEY: u16 = 1;
 const EV_REL: u16 = 2;
@@ -155,7 +155,7 @@ impl Input {
                 Ok(0) | Err(_) => break,
                 Ok(n) => n,
             };
-            for c in buf[..n].chunks_exact(24) {
+            for c in buf[..n].as_chunks::<24>().0 {
                 let sec = u64::from_ne_bytes(c[0..8].try_into().unwrap_or([0; 8]));
                 let usec = u64::from_ne_bytes(c[8..16].try_into().unwrap_or([0; 8]));
                 let ts = sec * 1_000_000_000 + usec * 1000;
@@ -184,11 +184,11 @@ impl Input {
                                 d.cur_x = ((val - a) as i64 * (sw as i64 - 1) / (b - a) as i64) as i32;
                                 d.pending_abs = true;
                             }
-                        } else if code == 1 {
-                            if let Some((a, b)) = d.abs_y {
-                                d.cur_y = ((val - a) as i64 * (sh as i64 - 1) / (b - a) as i64) as i32;
-                                d.pending_abs = true;
-                            }
+                        } else if code == 1
+                            && let Some((a, b)) = d.abs_y
+                        {
+                            d.cur_y = ((val - a) as i64 * (sh as i64 - 1) / (b - a) as i64) as i32;
+                            d.pending_abs = true;
                         }
                     }
                     0 /* EV_SYN */ if d.pending_abs => {

@@ -91,12 +91,14 @@ mod tests {
     use super::*;
     #[test]
     fn vm_bounds() {
-        assert!(VmResources {
-            memory_mib: 128,
-            vcpus: 1
-        }
-        .validate()
-        .is_ok());
+        assert!(
+            VmResources {
+                memory_mib: 128,
+                vcpus: 1
+            }
+            .validate()
+            .is_ok()
+        );
         assert_eq!(
             VmResources {
                 memory_mib: 8,

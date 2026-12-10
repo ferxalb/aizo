@@ -275,14 +275,14 @@ mod tests {
         assert!(RuntimeConfig::from_toml("[vm]\ninitrd='i'\n").is_err());
         assert!(RuntimeConfig::from_toml("[vm]\nname='a b'\nkernel='k'\ninitrd='i'\n").is_err());
         assert!(RuntimeConfig::from_toml("[vm]\nkernel='k'\ninitrd='i'\naccel='tcg'\n").is_err());
-        assert!(RuntimeConfig::from_toml(
-            "[vm]\nkernel='k'\ninitrd='i'\ncmdline_extra=\"a\\nb\"\n"
-        )
-        .is_err());
-        assert!(RuntimeConfig::from_toml(
-            "[vm]\nkernel='k'\ninitrd='i'\nqemu_extra_args=['-virtfs']\n"
-        )
-        .is_err());
+        assert!(
+            RuntimeConfig::from_toml("[vm]\nkernel='k'\ninitrd='i'\ncmdline_extra=\"a\\nb\"\n")
+                .is_err()
+        );
+        assert!(
+            RuntimeConfig::from_toml("[vm]\nkernel='k'\ninitrd='i'\nqemu_extra_args=['-virtfs']\n")
+                .is_err()
+        );
         assert!(RuntimeConfig::from_toml("workspace='/'\n[vm]\nkernel='k'\ninitrd='i'\n").is_err());
         assert!(
             RuntimeConfig::from_toml("workspace='a/../b'\n[vm]\nkernel='k'\ninitrd='i'\n").is_err()
@@ -290,10 +290,12 @@ mod tests {
     }
     #[test]
     fn tcg_with_opt_in_ok() {
-        assert!(RuntimeConfig::from_toml(
-            "[vm]\nkernel='k'\ninitrd='i'\naccel='tcg'\nallow_emulation=true\n"
-        )
-        .is_ok());
+        assert!(
+            RuntimeConfig::from_toml(
+                "[vm]\nkernel='k'\ninitrd='i'\naccel='tcg'\nallow_emulation=true\n"
+            )
+            .is_ok()
+        );
     }
     #[test]
     fn missing_files_reported() {

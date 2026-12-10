@@ -5,9 +5,9 @@ mod gfx;
 mod space;
 mod sys;
 
-use aizo_protocol::{decode, encode, Event, GuestStatus, Request, READY_MARKER};
+use aizo_protocol::{Event, GuestStatus, READY_MARKER, Request, decode, encode};
 use aizo_resource::SpaceLimits;
-use aizo_telemetry::{cpu_busy_pct, CpuTimes, MemInfo};
+use aizo_telemetry::{CpuTimes, MemInfo, cpu_busy_pct};
 use std::io::{Read, Write};
 use std::time::Duration;
 
@@ -71,10 +71,10 @@ fn handle(req: Request) -> Event {
 
 fn wait_port() -> Option<std::fs::File> {
     for _ in 0..250 {
-        if let Some(p) = checks::find_port() {
-            if let Ok(f) = std::fs::OpenOptions::new().read(true).write(true).open(&p) {
-                return Some(f);
-            }
+        if let Some(p) = checks::find_port()
+            && let Ok(f) = std::fs::OpenOptions::new().read(true).write(true).open(&p)
+        {
+            return Some(f);
         }
         std::thread::sleep(Duration::from_millis(20));
     }

@@ -1,7 +1,7 @@
 //! Graphical smoke test, guest half: draw the stripe pattern into /dev/fb0 (virtio-gpu fbdev).
 //! The host half (QMP screendump + pixel comparison) lives in aizo-cli.
 use crate::sys;
-use aizo_protocol::{Check, TestReport, GFX_STRIPES};
+use aizo_protocol::{Check, GFX_STRIPES, TestReport};
 use std::io::Write;
 use std::os::fd::AsRawFd;
 

@@ -75,7 +75,10 @@ fn main() {
             });
             println!(
                 "{{\"appearance\":\"{label}\",\"material\":\"{name}\",\"pixels\":{},\"mean_lab\":[{:.2},{:.2},{:.2}],\"l_std\":{l_std:.2},\"delta_e76_from_previous\":{}}}",
-                values.len(), mean[0], mean[1], mean[2],
+                values.len(),
+                mean[0],
+                mean[1],
+                mean[2],
                 delta.map_or("null".into(), |d| format!("{d:.2}"))
             );
             previous = Some(mean);

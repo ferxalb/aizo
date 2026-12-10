@@ -52,7 +52,7 @@ pub fn wait_signal(fd: i32, timeout_ms: i32) -> Option<i32> {
         return None;
     }
     let mut info = [0u8; 128]; // struct signalfd_siginfo is 128 bytes; ssi_signo is the first u32
-                               // SAFETY: buffer is 128 bytes, the exact size signalfd requires.
+    // SAFETY: buffer is 128 bytes, the exact size signalfd requires.
     let r = unsafe { libc::read(fd, info.as_mut_ptr().cast(), info.len()) };
     if r < 4 {
         return None;
@@ -63,9 +63,5 @@ pub fn wait_signal(fd: i32, timeout_ms: i32) -> Option<i32> {
 pub fn clk_tck() -> i64 {
     // SAFETY: sysconf(_SC_CLK_TCK) is a pure query with no pointers.
     let v = unsafe { libc::sysconf(libc::_SC_CLK_TCK) };
-    if v > 0 {
-        v
-    } else {
-        100
-    }
+    if v > 0 { v } else { 100 }
 }

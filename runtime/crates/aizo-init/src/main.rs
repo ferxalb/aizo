@@ -184,12 +184,13 @@ fn main() {
             _ => {}
         }
         for s in &mut svcs {
-            if let Some(t) = s.restart_at {
-                if Instant::now() >= t && !s.failed {
-                    s.restart_at = None;
-                    log(&format!("restarting {}", s.path));
-                    s.start();
-                }
+            if let Some(t) = s.restart_at
+                && Instant::now() >= t
+                && !s.failed
+            {
+                s.restart_at = None;
+                log(&format!("restarting {}", s.path));
+                s.start();
             }
         }
     }

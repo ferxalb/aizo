@@ -3,6 +3,7 @@ name = "aizo-pulse"
 description = "AiZO Pulse v0: low-frequency guest telemetry snapshot (real /proc data only)"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 

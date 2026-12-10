@@ -2,7 +2,7 @@
 //! Event-driven: sleeps in poll(2) until the heartbeat interval elapses or SIGUSR1 requests an immediate sample
 //! (the shell sends it only while the Diagnostics window is visible). Never samples faster than 1 Hz.
 //! Usage: aizo-pulse [--interval SECS (default 5)] [--out PATH] [--console] [--once]
-use aizo_pulse::{sys, Sampler, SNAPSHOT_PATH};
+use aizo_pulse::{SNAPSHOT_PATH, Sampler, sys};
 use std::io::Write;
 
 fn write_atomic(path: &str, data: &str) -> std::io::Result<()> {

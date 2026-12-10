@@ -1,6 +1,6 @@
 //! Minimal KMS/DRM client over raw ioctls (no libdrm): connector/mode discovery, dumb buffers, modeset,
 //! page flip (double buffering) and DIRTYFB (damage). Struct layouts mirror include/uapi/drm/drm_mode.h.
-use crate::sys::{self, ioc, Mapping, IOC_READ, IOC_WRITE};
+use crate::sys::{self, IOC_READ, IOC_WRITE, Mapping, ioc};
 use std::io;
 
 const RW: u64 = IOC_READ | IOC_WRITE;

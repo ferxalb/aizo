@@ -178,8 +178,13 @@ impl std::fmt::Display for AccelError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::NoQemu => write!(f, "QEMU binary not found"),
-            Self::Unsupported(a, why) => write!(f, "accelerator '{}' unavailable: {why}", a.qemu_name()),
-            Self::NoHardware => write!(f, "no hardware accelerator available and allow_emulation=false (refusing silent TCG fallback)"),
+            Self::Unsupported(a, why) => {
+                write!(f, "accelerator '{}' unavailable: {why}", a.qemu_name())
+            }
+            Self::NoHardware => write!(
+                f,
+                "no hardware accelerator available and allow_emulation=false (refusing silent TCG fallback)"
+            ),
         }
     }
 }

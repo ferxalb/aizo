@@ -403,11 +403,11 @@ impl MaterialEngine {
         }
         self.sampled_pixels += f.source.area();
         let slot = self.cache.iter().position(|e| e.filter == Some(f));
-        if let Some(slot) = slot {
-            if self.cache[slot].input == self.sample {
-                self.blur_hits += 1;
-                return Some(slot);
-            }
+        if let Some(slot) = slot
+            && self.cache[slot].input == self.sample
+        {
+            self.blur_hits += 1;
+            return Some(slot);
         }
 
         self.blur_misses += 1;
@@ -490,11 +490,7 @@ fn work_units(f: Filter) -> u64 {
 }
 
 fn passes(radius: u8) -> usize {
-    if radius >= 12 {
-        3
-    } else {
-        2
-    }
+    if radius >= 12 { 3 } else { 2 }
 }
 
 fn cell_radius(radius: u8, step: usize) -> usize {

@@ -4,7 +4,7 @@
 
 use crate::font::{FontEngine, TextStyle, TypeScale};
 use crate::geom::Rect;
-use crate::icon::{draw_icon, Icon};
+use crate::icon::{Icon, draw_icon};
 use crate::material::{Material, MaterialDepth, MaterialEngine, Sampling};
 use crate::surface::Surface;
 use crate::tokens::{Color, Elevation, Radius, Spacing, Theme};

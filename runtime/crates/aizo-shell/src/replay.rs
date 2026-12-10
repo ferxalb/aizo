@@ -9,7 +9,7 @@
 
 use crate::draw;
 use crate::drm::{self, Rect};
-use crate::input::{Ev, BTN_LEFT};
+use crate::input::{BTN_LEFT, Ev};
 use crate::ui::{Facts, Kind, Ui};
 use aizo_ui::{BlurPolicy, FontEngine, MaterialEngine, Surface, ThemeMode};
 use std::time::Instant;

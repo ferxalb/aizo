@@ -4,13 +4,13 @@
 
 use crate::font::{TextStyle, TypeScale};
 use crate::geom::{Insets, Rect};
-use crate::icon::{draw_icon, Icon};
+use crate::icon::{Icon, draw_icon};
 use crate::layout::{Align, Grid, HStack, SplitPane, VStack};
 use crate::material::MaterialDepth;
 use crate::tokens::{Radius, Spacing, ThemeMode};
 use crate::widgets::{
-    draw_button, draw_icon_button, draw_list_item, draw_scrollbar, draw_segmented_control,
-    draw_separator, draw_text_input, draw_toggle, ButtonVariant, DrawCtx, WidgetState,
+    ButtonVariant, DrawCtx, WidgetState, draw_button, draw_icon_button, draw_list_item,
+    draw_scrollbar, draw_segmented_control, draw_separator, draw_text_input, draw_toggle,
 };
 
 #[derive(Clone, Debug)]

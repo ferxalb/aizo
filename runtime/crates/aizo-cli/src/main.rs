@@ -2,10 +2,10 @@
 mod gfx;
 
 use aizo_protocol::{Event, Request};
-use aizo_runtime::host::{self, HostInfo};
-use aizo_runtime::vm::{clk_tck, host_proc_stats, Vm, VmError};
 use aizo_runtime::RuntimeConfig;
-use serde_json::{json, Value};
+use aizo_runtime::host::{self, HostInfo};
+use aizo_runtime::vm::{Vm, VmError, clk_tck, host_proc_stats};
+use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
@@ -211,7 +211,12 @@ fn cmd_boot(args: &[String]) -> ExitCode {
     if flag(args, "--json") {
         println!("{out}");
     } else {
-        println!("accel={} ready after {ms:.0} ms (guest uptime {up} ms) kernel={} pid1={} shutdown_graceful={ok}", vm.accel().qemu_name(), ready.kernel_release, ready.pid1);
+        println!(
+            "accel={} ready after {ms:.0} ms (guest uptime {up} ms) kernel={} pid1={} shutdown_graceful={ok}",
+            vm.accel().qemu_name(),
+            ready.kernel_release,
+            ready.pid1
+        );
     }
     cleanup(&vm, flag(args, "--keep") || !ok);
     if ok {
@@ -256,11 +261,7 @@ fn cmd_test(args: &[String]) -> ExitCode {
                 println!("TIME {k} = {v} us");
             }
             println!("{}: {} passed, {} failed", r.name, r.passed, r.failed);
-            if r.ok() {
-                0
-            } else {
-                1
-            }
+            if r.ok() { 0 } else { 1 }
         }
         Ok(Event::Status(s)) => {
             println!("{}", serde_json::to_string(&s).unwrap());

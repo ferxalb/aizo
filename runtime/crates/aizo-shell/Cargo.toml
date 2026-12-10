@@ -3,6 +3,7 @@ name = "aizo-shell"
 description = "AiZO Shell (Profile A): direct KMS/DRM + evdev desktop shell built on aizo-ui"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 

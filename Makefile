@@ -5,12 +5,15 @@ RT    := runtime
 BENCHMARK ?= runtime
 PROFILE ?= virtualization/profiles/tcg-min-128.toml
 AIZO  := $(RT)/target/release/aizo
+AIZO_DEV := $(RT)/target/debug/aizo
+HOST_OS := $(shell uname -s)
+HOST_RUST_PKGS := -p aizo-cli -p aizo-runtime -p aizo-protocol -p aizo-telemetry -p aizo-resource -p aizo-ui
 
-.PHONY: doctor fetch configure kernel kernel-debug kernel-baseline kernel-gfx guest-rust rust rootfs initramfs build boot \
+.PHONY: doctor fetch configure kernel kernel-debug kernel-baseline kernel-gfx guest-rust rust rust-dev rootfs initramfs build boot \
         test test-rust test-boot test-isolation test-negative test-gfx test-kernel benchmark report repro-check manifest clean
 
-doctor: rust
-	$(AIZO) doctor
+doctor: rust-dev
+	$(AIZO_DEV) doctor
 fetch:
 	scripts/fetch.sh
 configure:
@@ -24,7 +27,13 @@ kernel-baseline:
 kernel-gfx:
 	scripts/kernel.sh gfx build
 guest-rust:
+	@if command -v rustup >/dev/null 2>&1 && ! rustup target list --installed | grep -qx x86_64-unknown-linux-musl; then \
+		echo "missing Rust target x86_64-unknown-linux-musl; run: rustup target add x86_64-unknown-linux-musl" >&2; \
+		exit 1; \
+	fi
 	cd $(RT) && $(CARGO) build --release --target x86_64-unknown-linux-musl -p aizo-init -p aizo-guest-agent
+rust-dev:
+	cd $(RT) && $(CARGO) build -p aizo-cli
 rust:
 	cd $(RT) && $(CARGO) build --release -p aizo-cli
 rootfs: guest-rust
@@ -37,7 +46,14 @@ build: fetch kernel rust rootfs initramfs manifest
 boot: rust
 	$(AIZO) boot $(PROFILE)
 test-rust:
+ifeq ($(HOST_OS),Linux)
 	cd $(RT) && $(CARGO) fmt --check && $(CARGO) clippy --workspace --all-targets -- -D warnings && $(CARGO) test --workspace
+else
+	cd $(RT) && $(CARGO) fmt --check && $(CARGO) clippy $(HOST_RUST_PKGS) --all-targets -- -D warnings && $(CARGO) test $(HOST_RUST_PKGS)
+	@if command -v rustup >/dev/null 2>&1 && rustup target list --installed | grep -qx x86_64-unknown-linux-musl; then \
+		cd $(RT) && $(CARGO) clippy --target x86_64-unknown-linux-musl --workspace --all-targets -- -D warnings; \
+	fi
+endif
 test-boot:
 	python3 -I -m unittest discover -v -s tests/boot
 test-isolation:
