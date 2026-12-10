@@ -336,6 +336,81 @@ Finish building and verifying on the target environment (`make app-qemu && make 
 
 ---
 
+## Research R003 — Native Hosted Linux Engine (LKL + same-ISA x86-64 execution) [CLOSED — REJECTED as foundation]
+- **Date:** 2026-12-10
+- **Branch:** `claude/friendly-bell-vob595`, from `research/hosted-kernel` @ 70636ca.
+- **Environment:** cloud Linux x86-64 VM (Xeon 2.30 GHz, 4 vCPU), **no accelerator**, plus GitHub macOS 15 Intel CI VMs. The reference Intel Mac was unavailable, so **no reference-Mac numbers** exist for R003.
+
+### Integrated
+- **R002 audit fixes** (`runtime/`, `benchmarks/`, `scripts/`):
+  - three-state HVF verdict from a QMP probe; HVF errors preserved;
+  - benchmark exit, shutdown and timeout validation; sha256 provenance;
+  - deny-list for host mounts and devices; demo host mount removed; loopback-only endpoints.
+- **Isolated research workspace `research/r003/`** (production dependency tree untouched):
+  - `r003-elf`: static ELF loader plan.
+  - `r003-dbt`: same-ISA translator. Trusted code only, not a sandbox.
+  - `r003-lkl`: Rust LKL host, `lkl-validate`, `lkl-run`, and the x86-64 → LKL syscall bridge.
+  - Guest programs, UML/LKL build scripts, a reproducible bench initramfs, harnesses, and `battery.sh`.
+- **CI:** `.github/workflows/r003-research.yml` (Linux + macOS 15 Intel).
+- **Docs:** `docs/research/r003-*.md` (3 files) and `docs/adr/0019-native-hosted-linux-engine.md`.
+
+### Key results (cloud VM; n=30 unless stated)
+- **LKL, real Linux 6.18 kernel code with no QEMU/HVF/KVM:** 30/30 ok for each profile, every image `e2fsck`-clean.
+  - Boot: 44 ms (default profile), 17 ms (min profile, −60% kernel text).
+  - getpid: ~40 µs.
+- **Same-ISA engine vs native:**
+  - arith 0.99×, memory 1.04×, branch 1.06×, SIMD 1.01×;
+  - calls 3.40×, indirect 7.99×;
+  - every result identical to native.
+- **QEMU user TCG vs native, same programs:** 1.3–974×.
+- **One-variable optimisation** (flag-free indirect lookup, n=10 before/after): calls 36.1 → 14.7 ms, indirect 1720 → 844 ms.
+- **Unmodified static Linux ELF on the engine, file syscalls served by LKL ext4 (`lkl-run`):**
+  - 30/30 ok; total 57 ms (min) / 77 ms (default);
+  - data verified independently with debugfs.
+- **macOS 15 Intel CI:**
+  - Engine conformance and benchmark results match native Darwin.
+  - The Darwin LKL fork builds (universal `liblkl.a` sha256 `2bfb6f4c…`) and links.
+- **UML vs TCG, preliminary:** UML (n=13, 10 ok) boot 150 ms, fork+exec 10.5 ms. TCG (n=1) boot 1701 ms, fork+exec 5.9 ms.
+
+### Decision
+ADR-0019 rejects LKL plus the engine as the execution foundation:
+- **no process boundary:** LKL has no user address spaces, user exec, user signals or COW fork [src];
+- **no isolation boundary;**
+- **same-ISA only;**
+- **GPL static-link and Darwin-fork maintenance burden.**
+
+QEMU (HVF/TCG) remains the backend. LKL is kept open only as a candidate out-of-process host-side ext4 tool.
+
+### Corrections
+- **LKL RSS in the n=30 battery is invalid.** `ru_maxrss` survives `execve`. Fixed to `VmHWM`, not re-measured.
+- **An early "min profile getpid 15 µs" (n=1) was not borne out.** Both profiles take ~40 µs at n=30.
+- **The first macOS conformance diffs were CI design errors:** an AMD-vs-Intel `cpuid` baseline, and Linux-syscall probes in a Darwin-native build. Both are fixed.
+- **3/13 UML runs failed with pty-harness timeouts** (busybox `ESC[6n` cursor query). They are kept as failures.
+
+### Not verified / open
+- TCG system n=30 and UML n=30 (battery stopped on request).
+- LKL RSS re-measurement.
+- **Darwin `lkl-validate` segfault: root cause unknown, so LKL execution on macOS is not demonstrated.**
+- No reference-Intel-Mac measurement of anything in R003.
+- Dynamic linking, TLS, fork/exec, signals and threads in the engine (out of scope by decision).
+
+### Evidence
+- `docs/research/r003-native-hosted-engine.md`
+- `docs/research/r003-process-boundary.md`
+- `docs/research/r003-lkl-vs-wasm.md`
+- `docs/adr/0019-native-hosted-linux-engine.md`
+- `benchmarks/results/r003-cloud/` (SUMMARY.md + raw JSONL)
+- `research/r003/`
+- `.github/workflows/r003-research.yml`
+
+### Next
+None proposed for the engine. If the host-side LKL tool is pursued:
+1. fix the Darwin segfault (lldb CI step);
+2. run `lkl-validate` n=30 on the reference Intel Mac;
+3. design GPL-compliant out-of-process packaging.
+
+---
+
 <!-- Template for next entry:
 ## Milestone NNN — Title
 - Date / branch / environment (accelerator!)

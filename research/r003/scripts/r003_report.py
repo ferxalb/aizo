@@ -37,7 +37,7 @@ def lkl(path):
     prof = rs[0]["profile"]; h = rs[0]["host"]
     by = collections.defaultdict(list)
     for r in rs: by[r["step"]].append(r)
-    print(f"\n### {path.split('/')[-1]}: LKL profile `{prof}` (native host process, no VM, no accelerator)")
+    print(f"\n### {path.split('/')[-1]}: LKL profile `{prof}` (plain host process inside the cloud VM; no guest VM, no accelerator)")
     print(f"host: {h['cpu']} | {h['logical_cpus']} logical | {h['os']} {h['release']} | VM={h['is_vm']}")
     print(f"provenance: {rs[0]['provenance']}")
     for step, xs in by.items():
