@@ -1,0 +1,107 @@
+# R003 research CI: validates the portable engine and the Darwin LKL build on a hosted Intel macOS runner.
+# A GitHub-hosted macOS runner is a VM: its results are NOT reference-Intel-Mac measurements and are never
+# reported as such. Nothing here touches the production workspace or publishes artifacts beyond workflow logs.
+name: r003-research
+on:
+  push:
+    branches: ["claude/**", "research/**"]
+    paths: ["research/r003/**", ".github/workflows/r003-research.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build guests (static x86-64 Linux ELF + native baselines)
+        run: make -C research/r003/guests OUT=$PWD/guests all
+      - name: Engine checks (fmt, clippy, tests; LKL crate excluded, it needs liblkl.a)
+        working-directory: research/r003/engine
+        run: |
+          cargo fmt --check
+          cargo clippy -p r003-elf -p r003-dbt --all-targets -- -D warnings
+          cargo test -p r003-elf -p r003-dbt
+          cargo build --release -p r003-dbt
+      - name: Conformance (engine vs native, identical stdout and status)
+        run: research/r003/ci/conformance.sh research/r003/engine/target/release/dbt-run guests
+      - uses: actions/upload-artifact@v4
+        with: { name: r003-guests, path: guests/, retention-days: 7 }
+
+  macos-engine:
+    needs: linux
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: r003-guests, path: guests }
+      - name: Host
+        run: sysctl -n machdep.cpu.brand_string hw.logicalcpu kern.hv_vmm_present; sw_vers
+      - name: Engine tests (Darwin mapping path; hand-assembled guests)
+        working-directory: research/r003/engine
+        run: |
+          cargo test -p r003-elf -p r003-dbt
+          cargo build --release -p r003-dbt
+      - name: Native Darwin baselines (same source, host libc, built here)
+        run: make -C research/r003/guests OUT=$PWD/mac native
+      - name: Linux ELF on Darwin through the engine (conformance vs native Darwin, same machine)
+        run: |
+          chmod +x guests/*.elf
+          research/r003/ci/conformance.sh research/r003/engine/target/release/dbt-run guests mac
+      - name: Bench results on Darwin match native Darwin results (correctness only; timing is a CI VM)
+        run: |
+          ./mac/bench.native > bench.expected
+          research/r003/engine/target/release/dbt-run --stats guests/bench.elf > bench.out
+          python3 research/r003/ci/compare_results.py bench.expected bench.out
+          cat bench.out
+
+  macos-lkl:
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch pinned Darwin LKL (xlinuxfs port)
+        run: |
+          . research/r003/pins.env
+          git init -q lkl-darwin && cd lkl-darwin
+          git fetch -q --depth 1 "$LKL_DARWIN_REPO" "$LKL_DARWIN_COMMIT"
+          git checkout -q FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$LKL_DARWIN_COMMIT"
+      - name: Cache key (pinned Darwin LKL commit)
+        id: pin
+        run: . research/r003/pins.env; echo "commit=$LKL_DARWIN_COMMIT" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        id: lklcache
+        with:
+          path: lkl-out
+          key: r003-darwin-lkl-${{ steps.pin.outputs.commit }}-llvm19
+      - name: LLVM 19
+        if: steps.lklcache.outputs.cache-hit != 'true'
+        run: brew install llvm@19
+      - name: Build Darwin liblkl.a (x86_64 + arm64 universal)
+        if: steps.lklcache.outputs.cache-hit != 'true'
+        run: |
+          python3 lkl-darwin/tools/lkl/darwin/build.py --clang "$(brew --prefix llvm@19)/bin/clang" \
+            --output "$PWD/lkl-out" --work "$RUNNER_TEMP/lkl-work"
+          python3 lkl-darwin/tools/lkl/darwin/test_profile.py
+      - name: Darwin liblkl.a provenance
+        run: shasum -a 256 lkl-out/liblkl.a; ls -la lkl-out/liblkl.a
+      - name: Link the R003 Rust host against it and run real Linux file-system code on Darwin
+        working-directory: research/r003/engine
+        run: |
+          LKL_LIB_DIR="$GITHUB_WORKSPACE/lkl-out" cargo build --release -p r003-lkl
+          IMG="$RUNNER_TEMP/r003.img"; brew install e2fsprogs
+          MKFS="$(brew --prefix e2fsprogs)/sbin/mkfs.ext4"; FSCK="$(brew --prefix e2fsprogs)/sbin/e2fsck"
+          rm -f "$IMG"; mkfile -n 64m "$IMG"; "$MKFS" -q -F "$IMG"
+          ./target/release/lkl-validate write "$IMG"
+          "$FSCK" -fn "$IMG"
+          ./target/release/lkl-validate verify "$IMG"
+          "$FSCK" -fn "$IMG"
+      - name: Diagnose a crash (backtrace under lldb; runs only on failure)
+        if: failure()
+        working-directory: research/r003/engine
+        run: |
+          IMG="$RUNNER_TEMP/diag.img"; rm -f "$IMG"; mkfile -n 64m "$IMG"
+          "$(brew --prefix e2fsprogs)/sbin/mkfs.ext4" -q -F "$IMG"
+          lldb --batch -o run -k "thread backtrace all" -k "register read" -k quit -- ./target/release/lkl-validate write "$IMG" || true

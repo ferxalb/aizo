@@ -22,6 +22,8 @@ pub struct HostInfo {
     pub cpu_flags: Vec<String>,
     pub kvm_usable: bool,
     pub hvf_usable: bool,
+    /// Why HVF is not usable (probe stderr, sysctl value). Kept so callers report the real cause.
+    pub hvf_error: Option<String>,
     pub qemu: Option<QemuInfo>,
 }
 
@@ -115,12 +117,21 @@ fn kvm_usable() -> bool {
 
 /// Operational, not advertised: `kern.hv_support` is only a precondition (it reads 1 on hosts where `hv_vm_create`
 /// still fails, e.g. patched/Hackintosh setups); the verdict comes from actually creating a VM with the given QEMU.
-fn hvf_usable(qemu_bin: &str) -> bool {
-    cfg!(target_os = "macos")
-        && run("sysctl", &["-n", "kern.hv_support"])
-            .map(|s| s.trim() == "1")
-            .unwrap_or(false)
-        && crate::hvf::probe(qemu_bin).0
+fn hvf_usable(qemu_bin: &str) -> (bool, Option<String>) {
+    use crate::hvf::ProbeOutcome;
+    if !cfg!(target_os = "macos") {
+        return (false, Some("not a macOS host".into()));
+    }
+    match run("sysctl", &["-n", "kern.hv_support"]).map(|s| s.trim().to_string()) {
+        Some(v) if v == "1" => {}
+        Some(v) => return (false, Some(format!("kern.hv_support = {v}"))),
+        None => return (false, Some("could not read kern.hv_support".into())),
+    }
+    match crate::hvf::probe(qemu_bin) {
+        ProbeOutcome::Ready => (true, None),
+        ProbeOutcome::Failed(e) => (false, Some(format!("HVF probe failed: {e}"))),
+        ProbeOutcome::Inconclusive(e) => (false, Some(format!("HVF probe inconclusive: {e}"))),
+    }
 }
 
 pub fn detect(qemu_bin: &str) -> HostInfo {
@@ -156,6 +167,7 @@ pub fn detect(qemu_bin: &str) -> HostInfo {
             .unwrap_or(0);
         (m, f, mem)
     };
+    let hvf = hvf_usable(qemu_bin);
     HostInfo {
         os: std::env::consts::OS.into(),
         arch: std::env::consts::ARCH.into(),
@@ -166,7 +178,8 @@ pub fn detect(qemu_bin: &str) -> HostInfo {
         mem_total_mib: mem_mib,
         cpu_flags: flags,
         kvm_usable: kvm_usable(),
-        hvf_usable: hvf_usable(qemu_bin),
+        hvf_usable: hvf.0,
+        hvf_error: hvf.1,
         qemu: detect_qemu(qemu_bin),
     }
 }
@@ -201,9 +214,10 @@ impl HostInfo {
         }
         match a {
             Accel::Kvm if !self.kvm_usable => Err("/dev/kvm missing or not accessible".into()),
-            Accel::Hvf if !self.hvf_usable => {
-                Err("Hypervisor.framework unsupported (kern.hv_support != 1)".into())
-            }
+            Accel::Hvf if !self.hvf_usable => Err(format!(
+                "Hypervisor.framework not usable: {}",
+                self.hvf_error.as_deref().unwrap_or("not probed")
+            )),
             Accel::Whpx if self.os != "windows" => Err("WHPX exists only on Windows hosts".into()),
             _ => Ok(()),
         }
@@ -249,6 +263,7 @@ mod tests {
             cpu_flags: vec![],
             kvm_usable: kvm,
             hvf_usable: false,
+            hvf_error: Some("HVF probe failed: HV_ERROR (0xfae94001)".into()),
             qemu: Some(QemuInfo {
                 path: "q".into(),
                 version: "8".into(),
@@ -266,7 +281,7 @@ mod tests {
     }
     #[test]
     fn no_silent_tcg_fallback() {
-        let h = host(false, &["tcg", "kvm"]);
+        let h = host(false, &["tcg", "kvm", "hvf"]);
         assert_eq!(
             h.resolve_accel(Accel::Auto, false),
             Err(AccelError::NoHardware)
@@ -276,9 +291,10 @@ mod tests {
             h.resolve_accel(Accel::Kvm, true),
             Err(AccelError::Unsupported(Accel::Kvm, _))
         ));
+        // The real cause (probe error) must survive into the user-facing error, not a generic sysctl guess.
         assert!(matches!(
             h.resolve_accel(Accel::Hvf, true),
-            Err(AccelError::Unsupported(..))
+            Err(AccelError::Unsupported(_, why)) if why.contains("0xfae94001")
         ));
     }
     #[test]

@@ -20,7 +20,7 @@ ROWS = [
  ("RSS after workloads (MiB)", lambda r: r["rss_after_workloads_kb"] / 1024, 0),
  ("peak RSS over lifetime (MiB, wait4)", lambda r: r["peak_rss_kb"] / 1024, 0),
  ("idle CPU, % of one core (8-10 s window)", lambda r: r["idle"]["pct_of_one_cpu"], 2),
- ("idle CPU, % of whole host (12 logical)", lambda r: r["idle"]["pct_of_total"], 3),
+ ("idle CPU, % of whole host (all logical CPUs)", lambda r: r["idle"]["pct_of_total"], 3),
  ("cmd RTT hot, median per run (ms)", lambda r: r["rtt_hot_ms"]["median"], 2),
  ("cmd RTT after 150 ms idle, median per run (ms)", lambda r: r["rtt_idle_ms"]["median"], 2),
  ("cmd RTT after 150 ms idle, p95 per run (ms)", lambda r: r["rtt_idle_ms"]["p95"], 2),
@@ -37,7 +37,8 @@ for path in sys.argv[1:]:
     ok = [r for r in rs if r.get("ok")]
     m = ok[0] if ok else rs[0]
     print(f"\n### {path.split('/')[-1]}  label={m.get('label')}  runs ok={len(ok)}/{len(rs)}  accel={m.get('accel')}  guest={m.get('guest_arch')}")
-    print(f"host: {m['host'].get('cpu')} | {m.get('logical_cpus')} logical | {m.get('mem_total_mib')} MiB | {m.get('qemu') or ('node ' + str(m.get('node')) + ' unkernel ' + str(m.get('unkernel')))}")
+    print(f"host: {m['host'].get('cpu')} | {m.get('logical_cpus')} logical | {m.get('mem_total_mib')} MiB | {m.get('qemu') or m.get('uml') or ('node ' + str(m.get('node')) + ' unkernel ' + str(m.get('unkernel')))}")
+    if m.get("provenance"): print(f"provenance: {m['provenance']}")
     print("| metric | median / p95 / stdev |\n|---|---|")
     for name, f, nd in ROWS:
         print(f"| {name} | {fmt(col(ok, f), nd)} |")

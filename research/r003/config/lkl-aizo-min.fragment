@@ -1,0 +1,21 @@
+# R003 minimal LKL profile, appended to upstream arch/lkl/configs/defconfig (later assignments win).
+# Goal: smallest kernel library that still runs real ext4 over virtio-blk with procfs/sysfs/tmpfs.
+# CONFIG_NET is not set
+# CONFIG_INET is not set
+# CONFIG_VIRTIO_NET is not set
+# CONFIG_NETDEVICES is not set
+# CONFIG_XFS_FS is not set
+# CONFIG_BTRFS_FS is not set
+# CONFIG_VFAT_FS is not set
+# CONFIG_FAT_FS is not set
+# CONFIG_NLS is not set
+# CONFIG_BLK_DEV_NVME is not set
+# CONFIG_PCI is not set
+# CONFIG_PCI_MSI is not set
+# CONFIG_KALLSYMS_ALL is not set
+CONFIG_EXT4_FS=y
+CONFIG_VIRTIO_BLK=y
+CONFIG_VIRTIO_MMIO=y
+CONFIG_PROC_FS=y
+CONFIG_SYSFS=y
+CONFIG_TMPFS=y
