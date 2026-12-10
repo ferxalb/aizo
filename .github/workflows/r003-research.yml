@@ -27,10 +27,6 @@ jobs:
           cargo build --release -p r003-dbt
       - name: Conformance (engine vs native, identical stdout and status)
         run: research/r003/ci/conformance.sh research/r003/engine/target/release/dbt-run guests
-      - name: Reference outputs for the macOS job
-        run: |
-          set +e; ./guests/conformance.native abc > guests/conformance.expected; echo $? > guests/conformance.status; set -e
-          ./guests/bench.native > guests/bench.expected
       - uses: actions/upload-artifact@v4
         with: { name: r003-guests, path: guests/, retention-days: 7 }
 
@@ -48,19 +44,17 @@ jobs:
         run: |
           cargo test -p r003-elf -p r003-dbt
           cargo build --release -p r003-dbt
-      - name: Linux ELF on Darwin through the engine (conformance)
+      - name: Native Darwin baselines (same source, host libc, built here)
+        run: make -C research/r003/guests OUT=$PWD/mac native
+      - name: Linux ELF on Darwin through the engine (conformance vs native Darwin, same machine)
         run: |
-          chmod +x guests/*.native guests/*.elf || true
-          set +e
-          research/r003/engine/target/release/dbt-run guests/conformance.elf abc > conf.out; rc=$?
-          set -e
-          echo "status=$rc expected=$(cat guests/conformance.status)"
-          diff -u guests/conformance.expected conf.out
-          test "$rc" = "$(cat guests/conformance.status)"
-      - name: Bench results on Darwin match Linux native results (correctness only, timing is a CI VM)
+          chmod +x guests/*.elf
+          research/r003/ci/conformance.sh research/r003/engine/target/release/dbt-run guests mac
+      - name: Bench results on Darwin match native Darwin results (correctness only; timing is a CI VM)
         run: |
+          ./mac/bench.native > bench.expected
           research/r003/engine/target/release/dbt-run --stats guests/bench.elf > bench.out
-          python3 research/r003/ci/compare_results.py guests/bench.expected bench.out
+          python3 research/r003/ci/compare_results.py bench.expected bench.out
           cat bench.out
 
   macos-lkl:
