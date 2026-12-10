@@ -1,0 +1,20 @@
+[package]
+name = "r003-lkl"
+description = "R003: Rust host for the Linux Kernel Library (LKL). Research only."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+build = "build.rs"
+
+[dependencies]
+libc.workspace = true
+r003-dbt.workspace = true
+r003-elf.workspace = true
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "lkl-validate"
+path = "src/main.rs"
