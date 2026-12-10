@@ -51,7 +51,8 @@ pub const REASON_BRANCH: u64 = 0;
 pub const REASON_SYSCALL: u64 = 1;
 pub const REASON_FAULT: u64 = 2;
 
-/// Indirect-branch table: 2^16 entries of (guest rip, host address).
+/// Indirect-branch table: 2^16 entries of (-guest rip, host address), direct-mapped on the low 16 bits.
+/// Empty slots hold a negated key that no address mapping to that slot can cancel (see `Engine::new`).
 pub const TABLE_BITS: u32 = 16;
 pub const TABLE_ENTRIES: u64 = 1 << TABLE_BITS;
 
@@ -241,55 +242,52 @@ pub fn trampolines(ctx: u64, at: u64) -> R<(Vec<u8>, Routines)> {
     s.op0(Code::Retnq)?;
 
     // ---- indirect: rax = guest target, guest rax saved. Hit -> jump straight to translated code. -------------
+    // Flag-free (v1): entries hold (-guest_rip, host). `rcx = -key + rax` is zero exactly on a hit, tested with
+    // jrcxz, so guest RFLAGS are never touched and no pushfq/popfq (or stack/red-zone adjustment) is needed.
     let ind_ip = s.st(ctx + off::SCRATCH, Register::RCX)?;
-    s.lea(Register::RSP, mem(Register::RSP, -128))?;
-    s.op0(Code::Pushfq)?;
+    s.st(ctx + off::SCRATCH + 8, Register::RDX)?;
     s.push(e(Instruction::with2(
-        Code::Mov_r64_rm64,
-        Register::RCX,
-        Register::RAX,
-    ))?);
-    s.push(e(Instruction::with2(
-        Code::And_rm32_imm32,
+        Code::Movzx_r32_rm16,
         Register::ECX,
-        (TABLE_ENTRIES - 1) as u32,
+        Register::AX,
     ))?);
-    s.push(e(Instruction::with2(
-        Code::Shl_rm64_imm8,
+    s.ld(Register::RDX, ctx + off::TABLE)?;
+    s.lea(
         Register::RCX,
-        4u32,
-    ))?);
-    s.push(e(Instruction::with2(
-        Code::Add_r64_rm64,
-        Register::RCX,
-        rip(ctx + off::TABLE),
-    ))?);
-    s.push(e(Instruction::with2(
-        Code::Cmp_r64_rm64,
-        Register::RAX,
-        mem(Register::RCX, 0),
-    ))?);
-    let miss_ip = s.ips.fresh();
-    s.push(e(Instruction::with_branch(Code::Jne_rel32_64, miss_ip))?);
+        MemoryOperand::with_base_index_scale_displ_size(Register::RCX, Register::RCX, 1, 0, 0),
+    )?;
+    s.lea(
+        Register::RDX,
+        MemoryOperand::with_base_index_scale_displ_size(Register::RDX, Register::RCX, 8, 0, 0),
+    )?;
     s.push(e(Instruction::with2(
         Code::Mov_r64_rm64,
         Register::RCX,
-        mem(Register::RCX, 8),
+        mem(Register::RDX, 0),
     ))?);
-    s.st(ctx + off::JMP, Register::RCX)?;
-    s.op0(Code::Popfq)?;
-    s.lea(Register::RSP, mem(Register::RSP, 128))?;
-    s.ld(Register::RCX, ctx + off::SCRATCH)?;
-    s.ld(Register::RAX, g(0))?;
-    s.jmp_mem(rip(ctx + off::JMP))?;
+    s.lea(
+        Register::RCX,
+        MemoryOperand::with_base_index_scale_displ_size(Register::RCX, Register::RAX, 1, 0, 0),
+    )?;
+    let hit_ip = s.ips.fresh();
+    s.push(e(Instruction::with_branch(Code::Jrcxz_rel8_64, hit_ip))?);
     // miss: restore and leave through common_exit (rax still = target, not chainable)
-    let mut popf = Instruction::with(Code::Popfq);
-    popf.set_ip(miss_ip);
-    s.ins.push(popf);
-    s.lea(Register::RSP, mem(Register::RSP, 128))?;
     s.ld(Register::RCX, ctx + off::SCRATCH)?;
+    s.ld(Register::RDX, ctx + off::SCRATCH + 8)?;
     s.store_qimm(rip(ctx + off::LINK), 0)?;
     s.jmp(exit_ip)?;
+    let mut hit = e(Instruction::with2(
+        Code::Mov_r64_rm64,
+        Register::RCX,
+        mem(Register::RDX, 8),
+    ))?;
+    hit.set_ip(hit_ip);
+    s.ins.push(hit);
+    s.st(ctx + off::JMP, Register::RCX)?;
+    s.ld(Register::RCX, ctx + off::SCRATCH)?;
+    s.ld(Register::RDX, ctx + off::SCRATCH + 8)?;
+    s.ld(Register::RAX, g(0))?;
+    s.jmp_mem(rip(ctx + off::JMP))?;
 
     let ins = s.ins;
     let (code, offs) = encode(&ins, at)?;

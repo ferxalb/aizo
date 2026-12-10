@@ -106,6 +106,14 @@ impl Engine {
         let cache = Region::fixed(cache_at, CACHE_SIZE, RWX)
             .map_err(|e| format!("map code cache at {cache_at:#x}: {e}"))?;
         let table = Region::anywhere(emit::TABLE_ENTRIES * 16, RW).map_err(|e| e.to_string())?;
+        // Empty-slot sentinels for the flag-free lookup (hit iff stored + rip == 0). Slot i only ever sees rips whose
+        // low 16 bits are i. Storing 1 could match rip = 2^64-1, whose low bits are 0xffff; storing 2 could match
+        // 2^64-2, whose low bits are 0xfffe. So slot 0xffff stores 2 and all others store 1: no rip matches an
+        // empty slot.
+        for i in 0..emit::TABLE_ENTRIES {
+            let sentinel = if i == emit::TABLE_ENTRIES - 1 { 2 } else { 1 };
+            table.write_u64(i * 16, sentinel);
+        }
         let ctx = cache.base;
         let (tramp, routines) = emit::trampolines(ctx, ctx + CTX_BYTES)?;
         cache.write_bytes(CTX_BYTES, &tramp);
@@ -195,7 +203,7 @@ impl Engine {
         self.map.insert(pc, at);
         // Indirect-branch table: direct-mapped on the low bits of the guest address.
         let slot = (pc & (emit::TABLE_ENTRIES - 1)) * 16;
-        self.mem_table_write(slot, pc, at);
+        self.mem_table_write(slot, pc.wrapping_neg(), at);
         let s = &mut self.stats;
         s.blocks += 1;
         s.guest_insns_translated += t.n_guest_insns as u64;
