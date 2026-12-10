@@ -189,6 +189,78 @@ Render stress still regresses in mean and p95 frame time. KVM and HVF were unava
 
 ---
 
+## Milestone 004.1 — Composition Performance & Material Refinement
+
+- **Date** 2026-12-10 · **Branch** `claude/intelligent-fermat-w6fmhg` · **Start** `d61327890d10a868e88563187786e81e8f19802d`
+  (M004). The host was an Intel Xeon @ 2.10 GHz cloud VM with 4 CPUs, Linux 6.18.44 and QEMU 8.2.2, using **TCG only**
+  (no `/dev/kvm`). The guest had one vCPU and 256 MiB of RAM, used page flips and ran at 1024×768.
+- **Integrated** The following changes produce exactly the same pixels as before:
+  - shadow alpha tables, with pixels under the opaque window body skipped;
+  - separable lane-packed backdrop reconstruction and box filters;
+  - word-wide scanout copy;
+  - occlusion culling of covered window bands;
+  - local panel material repaint snapped to the full filter grid.
+
+  Thin, Regular and Thick also gained per-depth, per-appearance tint opacity tokens. Other additions are an in-process
+  replay profiler (`aizo-shell --replay`, plus `aizo.shell.replay=` in the guest), an interleaved matched benchmark
+  driver, a reproducible temporary guest base, and the fix for the harness's dropped `|` keystroke.
+
+### Preliminary results (8 interleaved rounds per configuration, TCG)
+
+| render_workload | Frame mean ms, M003 → M004 → M004.1 | Frame p95 ms, M003 → M004 → M004.1 |
+|---|---:|---:|
+| Blur on | 18.50 → 17.23 → 10.83 | 26.77 → 25.02 → 16.81 |
+| Blur off | 15.08 → 13.87 → 9.62 | 22.30 → 18.83 → 15.16 |
+
+- Against M004, render stress improved by a median per-round ratio of 0.594 (mean) and 0.653 (p95) with blur on.
+- File browsing and window movement improved, and the terminal blur-on mean was unchanged. The terminal blur-off p95
+  (20.32 → 24.24 ms) has overlapping interquartile ranges and is open.
+- Every idle run rendered zero frames with one wakeup per 8-second window. Idle shell RSS was 10,248 → 8,072 → 8,134 KiB
+  with blur on.
+- The backdrop cache hit rate at the end of render stress rose from 12.5% to 87.2%.
+- Callgrind replay instructions fell from 4.90 G to 2.53 G.
+- The Thin → Regular difference rose from ΔE76 0.09 to 4.31 (dark) and from 0.21 to 6.00 (light).
+- Rejected after measurement:
+  - full XRGB wallpaper (+2.36 MB);
+  - wallpaper tile LRU (99.6% misses);
+  - row runs and unrolled expansion (slower);
+  - a shared per-frame material budget, which breaks partial/full equivalence; the worst per-frame miss time was
+    1.67 ms against the 12 ms budget.
+
+### Verification and corrections
+
+- `make test-rust` passed, including new full-redraw parity tests for the render-stress drag (blur on and off),
+  occluded layers, local panel repaint at 2× and 4×, the exact shadow, lane and reconstruction paths, and material
+  separation.
+- On the temporary base, `make test-boot`, `test-isolation`, `test-negative` and `test-gfx` passed. `tests/gfx/test_desktop.py`
+  passed all 4 tests and produced 17 real guest screenshots.
+- `build_temp_base.sh` first produced a base without `/sbin/init` or an fstab. It was fixed with the BusyBox
+  `--list-full` layout and the pinned Buildroot skeleton.
+- The M004 harness's `|` keystroke was an invalid QMP qcode and was silently dropped, so `yes` kept running through
+  later phases for M003 and M004. `gfxlib.key()` now raises on QMP errors. The legacy input is reproducible with
+  `AIZO_GFX_LEGACY_TERMINAL=1`.
+
+### Not verified / open
+
+- The matched benchmark was stopped after 8 of 30 planned rounds to close the session, so it is preliminary.
+- The idle resolution scaling runs (640×480 and 1920×1080) and the legacy-harness comparison were not repeated.
+- The canonical Buildroot image was not rebuilt this session.
+- KVM and HVF were unavailable.
+
+### Evidence
+
+[M004.1 report](docs/m004.1-composition-report.md) · [ADR 0016](docs/adr/0016-composition-performance.md) ·
+[Matched benchmarks](benchmarks/results/m004.1-tcg-matched/README.md) · [In-guest replay](benchmarks/results/m004.1-replay-tcg/) ·
+[Profiling](benchmarks/results/m004.1-profile/) · [Guest screenshots](docs/screenshots/m004.1/)
+
+### Next
+
+- Complete 30 matched rounds and the resolution idle runs with `benchmarks/scripts/gfx_matched.py`.
+- Resolve the terminal blur-off p95.
+- Re-run on KVM or HVF.
+
+---
+
 <!-- Template for next entry:
 ## Milestone NNN — Title
 - Date / branch / environment (accelerator!)

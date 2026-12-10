@@ -25,8 +25,10 @@ def main():
     for r in rows:
         by[(r["config"], r["kind"])].append(r)
     print(f"# Matched graphics benchmark — {os.path.basename(os.path.normpath(d))}\n")
-    print(f"Accelerator **{meta['accel']}**, {meta['rounds']} interleaved rounds planned "
-          f"({'PRELIMINARY: fewer than 30' if meta['preliminary'] else '30 or more'}), host `{meta['host']}`, "
+    per_round = collections.Counter(r["round"] for r in rows if r["ok"])
+    done = sum(1 for n in per_round.values() if n == max(per_round.values()))
+    print(f"Accelerator **{meta['accel']}**, {done} complete interleaved rounds of {meta['rounds']} planned "
+          f"({'PRELIMINARY: fewer than 30' if done < 30 else '30 or more'}), host `{meta['host']}`, "
           f"{meta.get('cpu_model')}, {meta['cpu_count']} CPUs, {meta['qemu']}, one guest vCPU, {meta['res']}, "
           f"legacy terminal input: {meta['legacy_terminal']}. Values are median [IQR] over successful runs.\n")
     if any(k == "idle" for _, k in by):

@@ -1,0 +1,8 @@
+{"appearance":"dark","material":"Solid","pixels":1876,"mean_lab":[10.42,1.06,-2.75],"l_std":0.00,"delta_e76_from_previous":null}
+{"appearance":"dark","material":"Thin","pixels":2044,"mean_lab":[18.00,1.91,-5.24],"l_std":2.57,"delta_e76_from_previous":8.02}
+{"appearance":"dark","material":"Regular","pixels":2044,"mean_lab":[18.02,1.83,-5.20],"l_std":2.29,"delta_e76_from_previous":0.09}
+{"appearance":"dark","material":"Thick","pixels":1876,"mean_lab":[17.24,1.25,-3.24],"l_std":0.00,"delta_e76_from_previous":2.18}
+{"appearance":"light","material":"Solid","pixels":1876,"mean_lab":[100.00,0.01,-0.01],"l_std":0.00,"delta_e76_from_previous":null}
+{"appearance":"light","material":"Thin","pixels":2044,"mean_lab":[88.97,0.85,-3.01],"l_std":2.60,"delta_e76_from_previous":11.46}
+{"appearance":"light","material":"Regular","pixels":2044,"mean_lab":[88.83,0.87,-3.17],"l_std":2.29,"delta_e76_from_previous":0.21}
+{"appearance":"light","material":"Thick","pixels":1876,"mean_lab":[89.61,0.55,-1.47],"l_std":0.00,"delta_e76_from_previous":1.89}

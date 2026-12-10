@@ -1,0 +1,60 @@
+--------------------------------------------------------------------------------
+Profile data file 'benchmarks/results/m004.1-profile/callgrind/m004.1.cg' (creator: callgrind-3.22.0)
+--------------------------------------------------------------------------------
+I1 cache: 
+D1 cache: 
+LL cache: 
+Timerange: Basic block 0 - 443635091
+Trigger: Program termination
+Profiled target:  /tmp/claude-0/s/427357727861/scratchpad/bin/shell-m004.1 --replay 1 1 (PID 6789, part 1)
+Events recorded:  Ir
+Events shown:     Ir
+Event sort order: Ir
+Thresholds:       99
+Include dirs:     
+User annotated:   
+Auto-annotation:  on
+
+--------------------------------------------------------------------------------
+Ir                     
+--------------------------------------------------------------------------------
+2,528,201,716 (100.0%)  PROGRAM TOTALS
+
+--------------------------------------------------------------------------------
+Ir                      file:function
+--------------------------------------------------------------------------------
+2,528,201,716 (100.0%)  ???:0x000000000000b907 [/tmp/claude-0/s/427357727861/scratchpad/bin/shell-m004.1]
+2,528,201,711 (100.0%)  ???:0x000000000000b91d [/tmp/claude-0/s/427357727861/scratchpad/bin/shell-m004.1]
+2,528,187,654 (100.0%)  ???:0x000000000002ea10 [/tmp/claude-0/s/427357727861/scratchpad/bin/shell-m004.1]
+2,528,185,966 (100.0%)  ???:0x000000000000cb31 [/tmp/claude-0/s/427357727861/scratchpad/bin/shell-m004.1]
+2,528,185,962 (100.0%)  ???:0x00000000000184bd [/tmp/claude-0/s/427357727861/scratchpad/bin/shell-m004.1]
+2,528,174,245 (100.0%)  ???:0x000000000002c21b [/tmp/claude-0/s/427357727861/scratchpad/bin/shell-m004.1]
+2,524,181,915 (99.84%)  ???:0x000000000001f2b2 [/tmp/claude-0/s/427357727861/scratchpad/bin/shell-m004.1]
+2,461,745,315 (97.37%)  ???:0x0000000000028751 [/tmp/claude-0/s/427357727861/scratchpad/bin/shell-m004.1]
+2,028,131,554 (80.22%)  ???:0x0000000000020dfc [/tmp/claude-0/s/427357727861/scratchpad/bin/shell-m004.1]
+1,210,904,358 (47.90%)  ???:0x000000000001f12f [/tmp/claude-0/s/427357727861/scratchpad/bin/shell-m004.1]
+  713,500,252 (28.22%)  ???:0x00000000000483ae [/tmp/claude-0/s/427357727861/scratchpad/bin/shell-m004.1]
+  573,565,432 (22.69%)  ???:0x00000000000349fe [/tmp/claude-0/s/427357727861/scratchpad/bin/shell-m004.1]
+  442,786,355 (17.51%)  ???:0x0000000000035c64 [/tmp/claude-0/s/427357727861/scratchpad/bin/shell-m004.1]
+  432,753,869 (17.12%)  ???:0x00000000000201d8 [/tmp/claude-0/s/427357727861/scratchpad/bin/shell-m004.1]
+  393,896,835 (15.58%)  ???:0x0000000000031ce0 [/tmp/claude-0/s/427357727861/scratchpad/bin/shell-m004.1]
+  363,524,452 (14.38%)  ???:0x0000000000032c0c [/tmp/claude-0/s/427357727861/scratchpad/bin/shell-m004.1]
+  346,041,516 (13.69%)  ???:0x0000000000031f0b [/tmp/claude-0/s/427357727861/scratchpad/bin/shell-m004.1]
+  170,461,970 ( 6.74%)  ???:0x000000000003266c [/tmp/claude-0/s/427357727861/scratchpad/bin/shell-m004.1]
+  113,698,134 ( 4.50%)  ???:0x0000000000041022 [/tmp/claude-0/s/427357727861/scratchpad/bin/shell-m004.1]
+   82,445,953 ( 3.26%)  ???:0x00000000000a9a24 [/tmp/claude-0/s/427357727861/scratchpad/bin/shell-m004.1]
+   63,324,255 ( 2.50%)  ???:0x0000000000043b4f [/tmp/claude-0/s/427357727861/scratchpad/bin/shell-m004.1]
+   61,457,083 ( 2.43%)  ???:0x000000000002bab3 [/tmp/claude-0/s/427357727861/scratchpad/bin/shell-m004.1]
+   59,317,502 ( 2.35%)  ???:0x00000000000320de [/tmp/claude-0/s/427357727861/scratchpad/bin/shell-m004.1]
+   57,198,742 ( 2.26%)  ???:0x0000000000040fa0 [/tmp/claude-0/s/427357727861/scratchpad/bin/shell-m004.1]
+   56,722,617 ( 2.24%)  ???:0x0000000000044d6d [/tmp/claude-0/s/427357727861/scratchpad/bin/shell-m004.1]
+   49,477,612 ( 1.96%)  ???:0x00000000000a97d9 [/tmp/claude-0/s/427357727861/scratchpad/bin/shell-m004.1]
+   45,159,020 ( 1.79%)  ???:0x0000000000036df8 [/tmp/claude-0/s/427357727861/scratchpad/bin/shell-m004.1]
+   38,040,867 ( 1.50%)  ???:0x000000000002b758 [/tmp/claude-0/s/427357727861/scratchpad/bin/shell-m004.1]
+   37,372,826 ( 1.48%)  ???:0x00000000000439e7 [/tmp/claude-0/s/427357727861/scratchpad/bin/shell-m004.1]
+   33,342,333 ( 1.32%)  ???:0x0000000000033ad3 [/tmp/claude-0/s/427357727861/scratchpad/bin/shell-m004.1]
+   33,271,936 ( 1.32%)  ???:0x000000000003256b [/tmp/claude-0/s/427357727861/scratchpad/bin/shell-m004.1]
+   30,715,338 ( 1.21%)  ???:0x0000000000047f35 [/tmp/claude-0/s/427357727861/scratchpad/bin/shell-m004.1]
+   29,932,937 ( 1.18%)  ???:0x00000000000a5bba [/tmp/claude-0/s/427357727861/scratchpad/bin/shell-m004.1]
+   25,276,973 ( 1.00%)  ???:0x000000000004654a [/tmp/claude-0/s/427357727861/scratchpad/bin/shell-m004.1]
+

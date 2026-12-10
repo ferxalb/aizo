@@ -31,8 +31,8 @@ done
 for nb in "$@"; do
   name=${nb%%=*}; bin=${nb#*=}
   valgrind --tool=callgrind --callgrind-out-file="$out/callgrind/$name.cg" "$bin" --replay 1 1 > /dev/null 2> "$out/callgrind/$name.log"
-  callgrind_annotate --inclusive=yes "$out/callgrind/$name.cg" 2>/dev/null | head -60 > "$out/callgrind/$name.inclusive.txt"
-  callgrind_annotate "$out/callgrind/$name.cg" 2>/dev/null | head -45 > "$out/callgrind/$name.self.txt"
+  callgrind_annotate --inclusive=yes "$out/callgrind/$name.cg" > "$out/callgrind/$name.tmp" 2>/dev/null; sed -n 1,60p "$out/callgrind/$name.tmp" > "$out/callgrind/$name.inclusive.txt"
+  callgrind_annotate "$out/callgrind/$name.cg" > "$out/callgrind/$name.tmp" 2>/dev/null; sed -n 1,45p "$out/callgrind/$name.tmp" > "$out/callgrind/$name.self.txt"; rm "$out/callgrind/$name.tmp"
   rm "$out/callgrind/$name.cg"
 done
 
