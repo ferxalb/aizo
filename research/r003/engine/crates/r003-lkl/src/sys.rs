@@ -104,6 +104,33 @@ pub unsafe fn syscall_raw(nr: i64, args: [i64; 6]) -> i64 {
     unsafe { lkl_syscall(nr as c_long, p.as_mut_ptr()) as i64 }
 }
 
+/// One syscall argument whose memory, if any, is borrowed for the duration of the call.
+pub enum Arg<'a> {
+    Int(i64),
+    /// Buffer the kernel only reads (write(2) data).
+    In(&'a [u8]),
+    /// Buffer the kernel may write, up to its length (read(2), getdents64(2), uname(2)).
+    Out(&'a mut [u8]),
+    /// NUL-terminated path.
+    Path(&'a CStr),
+}
+
+/// LKL syscall with borrowed, typed arguments: pointer arguments come from Rust slices, so they are valid for the
+/// call. The caller must pass, as the corresponding `Int` length argument, at most the slice length (abi.rs derives
+/// every length from the same slice it passes).
+pub fn call(nr: i64, args: [Arg<'_>; 6]) -> i64 {
+    let raw = args.map(|a| match a {
+        Arg::Int(v) => v,
+        Arg::In(b) => b.as_ptr() as i64,
+        Arg::Out(b) => b.as_mut_ptr() as i64,
+        Arg::Path(p) => p.as_ptr() as i64,
+    });
+    // SAFETY: each pointer in `raw` comes from a borrow of lifetime 'a, which the caller holds across this call,
+    // so it is valid (and, for `Out`, uniquely borrowed) until we return; lengths do not exceed the slices per the
+    // documented contract; LKL syscalls complete synchronously and do not retain argument pointers.
+    unsafe { syscall_raw(nr, raw) }
+}
+
 /// Attach a host *file* (a disk image created for the experiment, never a host block device) as virtio-blk.
 pub fn disk_add_image(fd: i32) -> Result<u32, String> {
     let mut d = LklDisk {

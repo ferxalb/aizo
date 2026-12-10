@@ -18,3 +18,7 @@ workspace = true
 [[bin]]
 name = "lkl-validate"
 path = "src/main.rs"
+
+[[bin]]
+name = "lkl-run"
+path = "src/run.rs"

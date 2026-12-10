@@ -39,6 +39,8 @@ pub mod nr {
     pub const EXIT: u64 = 60;
     pub const UNAME: u64 = 63;
     pub const FSYNC: u64 = 74;
+    pub const SYNC: u64 = 162;
+    pub const RENAMEAT: u64 = 264;
     pub const RENAME: u64 = 82;
     pub const MKDIR: u64 = 83;
     pub const RMDIR: u64 = 84;
