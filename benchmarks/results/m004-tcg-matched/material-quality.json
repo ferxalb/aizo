@@ -1,0 +1,50 @@
+[
+  {
+    "step": 2,
+    "box_radius": 4,
+    "box_passes": 1,
+    "reconstruction": "nearest",
+    "mean_absolute_error": 3.536,
+    "max_neighbor_delta": 29
+  },
+  {
+    "step": 2,
+    "box_radius": 4,
+    "box_passes": 2,
+    "reconstruction": "nearest",
+    "mean_absolute_error": 2.276,
+    "max_neighbor_delta": 29
+  },
+  {
+    "step": 2,
+    "box_radius": 4,
+    "box_passes": 2,
+    "reconstruction": "bilinear",
+    "mean_absolute_error": 1.39,
+    "max_neighbor_delta": 15
+  },
+  {
+    "step": 4,
+    "box_radius": 2,
+    "box_passes": 2,
+    "reconstruction": "bilinear",
+    "mean_absolute_error": 1.789,
+    "max_neighbor_delta": 13
+  },
+  {
+    "step": 2,
+    "box_radius": 6,
+    "box_passes": 3,
+    "reconstruction": "bilinear",
+    "mean_absolute_error": 1.409,
+    "max_neighbor_delta": 8
+  },
+  {
+    "step": 4,
+    "box_radius": 3,
+    "box_passes": 3,
+    "reconstruction": "bilinear",
+    "mean_absolute_error": 1.589,
+    "max_neighbor_delta": 7
+  }
+]

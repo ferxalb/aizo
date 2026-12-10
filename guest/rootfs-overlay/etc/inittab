@@ -1,4 +1,11 @@
 # BusyBox init: baseline PID 1 (Milestone 001 reference). AiZO Init is selected with rdinit=/sbin/aizo-init.
+::sysinit:/bin/mount -t proc -o nosuid,nodev,noexec proc /proc
+::sysinit:/bin/mount -t devtmpfs -o nosuid,mode=0755 devtmpfs /dev
+::sysinit:/bin/mkdir -p /dev/pts /dev/shm
+::sysinit:/bin/mount -t sysfs -o nosuid,nodev,noexec sysfs /sys
+::sysinit:/bin/mount -a
+::sysinit:/bin/mount -t cgroup2 -o nosuid,nodev,noexec none /sys/fs/cgroup
+::sysinit:/bin/mkdir -p /run/lock/subsys
 ::sysinit:/etc/init.d/rcS
 ::respawn:/sbin/aizo-guest-agent
 ttyS0::askfirst:-/bin/sh

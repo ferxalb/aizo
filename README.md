@@ -1,9 +1,7 @@
 # AiZO OS
 
 Experimental, lightweight, graphical, **agentic** operating system — Enosis Labs.
-Status: **pre-alpha / systems research, Milestone 003** (kernel, runtime, native UI Kit & graphical desktop). This is a
-bootable Linux prototype, *not* an agentic OS yet. See `docs/m003-ui-kit-report.md`, `docs/m002-report.md`, and
-`docs/milestone-001-report.md` for exactly what is and is not verified.
+Status: **Pre-alpha systems research, Milestone 004**. AiZO is a bootable Linux prototype with a native desktop and software compositor. See the milestone report for verification and open items. [M004 composition report](docs/m004-composition-report.md)
 
 ## What exists
 
@@ -14,11 +12,12 @@ bootable Linux prototype, *not* an agentic OS yet. See `docs/m003-ui-kit-report.
 | UI Kit & Desktop | `#![forbid(unsafe_code)]` Rust **`aizo-ui`** framework (semantic Dark/Light tokens, OpenMono + Inter typography via `ab_glyph`, optional cached backdrop blur, reusable widgets, UI Kit Gallery) + **`aizo-shell`** direct KMS/DRM + evdev desktop (`Files`, `Console`, `Diagnostics`, `UI Kit Gallery`, `About`) shipped as a separate gfx overlay |
 | Runtime | Rust workspace `runtime/`: `aizo` CLI, QEMU orchestration, host/accel detection, protocol, telemetry, resource limits |
 | Isolation | AiZO *Space* prototype: cgroup v2 + namespaces + bounded tmpfs (container-grade, **not** VM isolation) |
-| Tests | 57 Rust unit tests, boot / isolation / negative / graphics (QMP scanout pixel & input checks) / kernel (config audit + KUnit) suites |
+| Tests | 65 Rust unit tests, boot / isolation / negative / graphics (QMP scanout pixel & input checks) / kernel (config audit + KUnit) suites |
 | Benchmarks | Raw JSONL measurements + aggregated reports in `benchmarks/results/` |
 
 ## Results
 - **Headless (M001, TCG, n=30):** [`docs/milestone-001-report.md`](docs/milestone-001-report.md) · [`benchmarks/results/SUMMARY.md`](benchmarks/results/SUMMARY.md) — 3.9 MiB kernel + 1.05 MiB initramfs, ~2.1 s emulated ready, 18 MiB guest idle memory, 30/30 boots, KUnit 25 suites clean.
+- **Native Composition (M004, matched TCG, two active runs per version, preliminary):** file browsing improved from 11.20 to 9.81 ms mean frame time, and idle shell RSS fell from 10,276 to 8,126 KiB. Render stress rose from 13.79 to 15.35 ms. [Report](docs/m004-composition-report.md) · [Benchmarks](benchmarks/results/m004-tcg-matched/README.md) · [Guest screenshots](docs/screenshots/m004/)
 - **Native UI Kit & Desktop (M003, TCG, n=5 preliminary):** [`docs/m003-ui-kit-report.md`](docs/m003-ui-kit-report.md) · [`docs/ui-kit.md`](docs/ui-kit.md) · [`docs/screenshots/m003/`](docs/screenshots/m003/) — `821 KiB` static musl `aizo-shell`, `1.11 MiB` gfx overlay (with OpenMono + Inter fonts), `1 [1–1]` idle wakeup / 8 s, ~39 MiB guest memory used, `22.4 ms` (`blur-on`) vs `19.4 ms` (`blur-off`) `window_move` frame mean under TCG.
 
 ## Quick start (Linux x86-64 or macOS Intel host)
@@ -38,8 +37,7 @@ rustup (toolchain pinned in `runtime/rust-toolchain.toml`), `qemu-system-x86_64`
 `aizo doctor` reports which accelerators work. HVF (Intel macOS), KVM (Linux) and WHPX (Windows, future) are
 hardware-accelerated; **TCG is software emulation**. The runtime never falls back from hardware to TCG silently
 (`allow_emulation = true` is required for TCG), and every benchmark result is labelled with its accelerator.
-**The target Intel iMac has not been tested.** All results in this repository so far come from the environment named in
-`docs/research/001-compatibility.md`.
+Each benchmark report records the host, accelerator and guest configuration. [Compatibility research](docs/research/001-compatibility.md)
 
 ## Layout
 `kernel/` configs+patches · `buildroot-external/` BR2_EXTERNAL · `guest/` rootfs overlay · `runtime/` Rust workspace ·

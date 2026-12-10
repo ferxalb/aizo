@@ -10,8 +10,9 @@ pub struct Surface {
     pub h: i32,
     pub px: Vec<u32>,
     pub clip: Rect,
-    wallpaper_cache: Vec<u32>,
-    wallpaper_mode: Option<crate::tokens::ThemeMode>,
+    wallpaper_indices: Vec<u8>,
+    wallpaper_palette: [u32; 181],
+    wallpaper_colors: Option<(Color, Color)>,
 }
 
 impl Surface {
@@ -21,8 +22,9 @@ impl Surface {
             h,
             px: vec![clear.0; (w.max(0) * h.max(0)) as usize],
             clip: Rect::new(0, 0, w, h),
-            wallpaper_cache: Vec::new(),
-            wallpaper_mode: None,
+            wallpaper_indices: Vec::new(),
+            wallpaper_palette: [0; 181],
+            wallpaper_colors: None,
         }
     }
 
@@ -389,90 +391,94 @@ impl Surface {
         }
     }
 
-    /// Restrained layered drop shadow outside `r` (skips the opaque interior of `r` for speed).
+    /// Smooth rounded shadow. Paint each exterior pixel once and leave the
+    /// guaranteed opaque interior alone.
     pub fn draw_shadow(&mut self, r: Rect, radius: i32, elev: Elevation, color: Color) {
-        if elev.spread <= 0 || elev.max_alpha == 0 {
+        if elev.spread <= 0 || elev.max_alpha == 0 || r.is_empty() {
             return;
         }
-        // Only paint the 4 bands around the opaque interior of `r` (top, bottom, left, right).
-        let inner = r.inset(crate::geom::Insets::all(radius.min(8)));
-        let outer = Rect::from_edges(
-            r.x0 - elev.spread,
-            r.y0 - elev.spread / 2 + elev.offset_y,
-            r.x1 + elev.spread,
-            r.y1 + elev.spread + elev.offset_y,
-        );
+        let radius = radius.clamp(0, r.width().min(r.height()) / 2);
+        let inner = r.inset(crate::geom::Insets::all(radius));
+        let core = inner.translate(0, elev.offset_y);
+        let outer = r.translate(0, elev.offset_y).expand(elev.spread);
         let bands = [
-            Rect::from_edges(outer.x0, outer.y0, outer.x1, inner.y0), // top
-            Rect::from_edges(outer.x0, inner.y1, outer.x1, outer.y1), // bottom
-            Rect::from_edges(outer.x0, inner.y0, inner.x0, inner.y1), // left
-            Rect::from_edges(inner.x1, inner.y0, outer.x1, inner.y1), // right
+            Rect::from_edges(outer.x0, outer.y0, outer.x1, inner.y0),
+            Rect::from_edges(outer.x0, inner.y1, outer.x1, outer.y1),
+            Rect::from_edges(outer.x0, inner.y0, inner.x0, inner.y1),
+            Rect::from_edges(inner.x1, inner.y0, outer.x1, inner.y1),
         ];
-        let layers = 3i32;
+        let inner_sq = (2 * radius).pow(2);
+        let outer_sq = (2 * (radius + elev.spread)).pow(2);
+        let inverse_range = 1.0 / (outer_sq - inner_sq) as f32;
+        let strength = f32::from(elev.max_alpha);
         for band in bands {
-            let bclip = band.intersect(self.clip);
-            if bclip.is_empty() {
-                continue;
-            }
-            let prev = self.clip;
-            self.clip = bclip;
-            for i in (1..=layers).rev() {
-                let frac = i as f32 / layers as f32;
-                let expand = (elev.spread as f32 * frac).round() as i32;
-                let oy = (elev.offset_y as f32 * frac).round() as i32;
-                let sr = Rect::from_edges(
-                    r.x0 - expand,
-                    r.y0 - expand / 2 + oy,
-                    r.x1 + expand,
-                    r.y1 + expand + oy,
-                );
-                if !sr.overlaps(self.clip) {
-                    continue;
+            let vis = band.intersect(outer).intersect(self.clip);
+            for y in vis.y0..vis.y1 {
+                let dy = (2 * (core.y0 - y) - 1).max(2 * (y - core.y1) + 1).max(0);
+                let row = (y * self.w) as usize;
+                for x in vis.x0..vis.x1 {
+                    let dx = (2 * (core.x0 - x) - 1).max(2 * (x - core.x1) + 1).max(0);
+                    let distance_sq = dx * dx + dy * dy;
+                    if distance_sq < outer_sq {
+                        let falloff = (outer_sq - distance_sq.max(inner_sq)) as f32 * inverse_range;
+                        let alpha = (falloff * falloff * strength + 0.5) as u8;
+                        let pixel = &mut self.px[row + x as usize];
+                        *pixel = Color::blend_over(*pixel, color, alpha);
+                    }
                 }
-                let inv = 1.0 - frac + 0.25;
-                let layer_alpha = ((elev.max_alpha as f32 / layers as f32) * inv * 0.72) as u8;
-                self.fill_rounded_rect(sr, radius + expand / 2, color, layer_alpha);
             }
-            self.clip = prev;
         }
     }
 
     /// Subtle monochromatic desktop backdrop with restrained geometric wave (zero green).
-    /// Pre-rendered once per theme mode into `wallpaper_cache` and blitted per scanline inside `self.clip`.
+    /// Cache the exact quantized tint at one byte per pixel. The small palette
+    /// expands the indices to XRGB8888 only within damage.
     pub fn draw_wallpaper(&mut self, theme: &Theme) {
         let vis = self.clip.clip(self.w, self.h);
         if vis.is_empty() {
             return;
         }
-        let need = (self.w * self.h) as usize;
-        if self.wallpaper_mode != Some(theme.mode) || self.wallpaper_cache.len() != need {
-            self.wallpaper_cache.resize(need, theme.colors.canvas.0);
-            let base = theme.colors.canvas;
-            let tint = theme.colors.wallpaper_tint;
+        let base = theme.colors.canvas;
+        let tint = theme.colors.wallpaper_tint;
+        let need = self.px.len();
+        if self.wallpaper_colors != Some((base, tint)) || self.wallpaper_indices.len() != need {
+            self.wallpaper_indices.resize(need, 0);
+            self.wallpaper_palette = std::array::from_fn(|i| base.lerp(tint, i as u8).0);
             let wf = self.w.max(1) as f32;
             let hf = self.h.max(1) as f32;
-            for y in 0..self.h {
+            for (y, row) in self
+                .wallpaper_indices
+                .chunks_exact_mut(self.w as usize)
+                .enumerate()
+            {
                 let yn = y as f32 / hf;
-                let row_o = (y * self.w) as usize;
-                for x in 0..self.w {
+                for (x, pixel) in row.iter_mut().enumerate() {
                     let xn = x as f32 / wf;
                     let dx = xn - 0.68;
                     let dy = yn - 0.34;
                     let glow = (1.0 - (dx * dx * 1.6 + dy * dy * 2.2).sqrt()).clamp(0.0, 1.0);
                     let wave = ((xn * 3.1 + yn * 1.4).sin() * 0.5 + 0.5) * 0.32;
-                    let t =
+                    *pixel =
                         ((glow * glow * 0.58 + wave * glow * 0.42) * 255.0).clamp(0.0, 180.0) as u8;
-                    self.wallpaper_cache[row_o + x as usize] = base.lerp(tint, t).0;
                 }
             }
-            self.wallpaper_mode = Some(theme.mode);
+            self.wallpaper_colors = Some((base, tint));
         }
-        let x0 = vis.x0 as usize;
-        let x1 = vis.x1 as usize;
+        let palette = &self.wallpaper_palette;
         for y in vis.y0 as usize..vis.y1 as usize {
-            let o = y * self.w as usize;
-            self.px[o + x0..o + x1].copy_from_slice(&self.wallpaper_cache[o + x0..o + x1]);
+            let row = y * self.w as usize;
+            let range = row + vis.x0 as usize..row + vis.x1 as usize;
+            for (dst, &index) in self.px[range.clone()]
+                .iter_mut()
+                .zip(&self.wallpaper_indices[range])
+            {
+                *dst = palette[index as usize];
+            }
         }
+    }
+
+    pub fn wallpaper_cache_bytes(&self) -> usize {
+        self.wallpaper_indices.capacity() + size_of_val(&self.wallpaper_palette)
     }
 
     /// Encode this surface as binary PPM (P6) for host-side visual verification and tests.

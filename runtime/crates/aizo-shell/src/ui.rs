@@ -1,17 +1,16 @@
 //! AiZO Desktop Shell UI: window manager, minimal top system bar, compact searchable launcher,
 //! and native apps (Console, Files, Diagnostics, UI Kit Gallery, About) built on `aizo-ui`.
 //!
-//! Strictly event-driven: zero idle animations, shadow-aware damage rectangles, and
-//! content-generation tracking for accurate backdrop-blur cache invalidation.
+//! Event-driven desktop composition with shadow-aware damage and backdrop support.
 
 use crate::input::{self, Ev};
 use crate::sys;
 use aizo_ui::{
-    draw_card, draw_icon, draw_icon_button, draw_list_item, draw_popover, draw_scrollbar,
-    draw_separator, draw_text_input, draw_window_frame, DrawCtx, FontEngine, GalleryEvent,
-    GalleryState, Icon, Insets, Material, MaterialEngine, Radius, Rect, Spacing, SplitPane,
-    Surface, TextStyle, Theme, ThemeMode, TypeScale, VStack, WidgetState, WindowChromeLayout,
-    WINDOW_TITLE_H,
+    draw_captured_popover, draw_card, draw_icon, draw_icon_button, draw_list_item, draw_scrollbar,
+    draw_separator, draw_text_input, draw_window_frame, DrawCtx, Elevation, FontEngine,
+    GalleryEvent, GalleryState, Icon, Insets, Material, MaterialDepth, MaterialEngine, Radius,
+    Rect, Spacing, SplitPane, Surface, TextStyle, Theme, ThemeMode, TypeScale, VStack, WidgetState,
+    WindowChromeLayout, WINDOW_TITLE_H,
 };
 use std::io::BufRead;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -21,7 +20,7 @@ pub const PANEL_H: i32 = 32;
 pub const MENU_W: i32 = 248;
 pub const MENU_ROW_H: i32 = 30;
 pub const LAUNCH_RECT: Rect = Rect::new(6, 4, 64, 24);
-const SHADOW_PAD: i32 = 18;
+const SHADOW_PAD: i32 = Elevation::WINDOW_ACTIVE.spread + Elevation::WINDOW_ACTIVE.offset_y;
 const MIN_WIN_W: i32 = 320;
 const MIN_WIN_H: i32 = 220;
 
@@ -163,6 +162,14 @@ pub struct Facts {
     pub present: String,
 }
 
+const DRAG_CONTENT_BYTES: u64 = 1024 * 1024;
+
+struct DragContent {
+    id: u32,
+    theme: ThemeMode,
+    pixels: Surface,
+}
+
 pub struct Ui {
     pub w: i32,
     pub h: i32,
@@ -172,6 +179,7 @@ pub struct Ui {
     pub launcher_query: String,
     next_id: u32,
     drag: Option<DragMode>,
+    drag_content: Option<DragContent>,
     pub pointer: (i32, i32),
     pub damage: Rect,
     pub keys: u64,
@@ -186,8 +194,6 @@ pub struct Ui {
     pub events: Vec<String>,
     /// Set when the user ran the built-in `stats` command; main() prints and then calls `note`.
     pub stats_requested: bool,
-    /// Monotonic generation bumped whenever underlying desktop content changes (blur cache key).
-    pub content_gen: u64,
     /// Pending blur toggle requested by UI chrome or Gallery.
     pub blur_toggle_requested: bool,
     pub blur_enabled_mirror: bool,
@@ -331,6 +337,7 @@ impl Ui {
             launcher_query: String::new(),
             next_id: 1,
             drag: None,
+            drag_content: None,
             pointer: (w / 2, h / 2),
             damage: Rect::new(0, 0, w, h),
             keys: 0,
@@ -344,7 +351,6 @@ impl Ui {
             wake_fd,
             events: vec![],
             stats_requested: false,
-            content_gen: 1,
             blur_toggle_requested: false,
             blur_enabled_mirror: blur,
         }
@@ -355,12 +361,10 @@ impl Ui {
     }
 
     fn dmg_window(&mut self, r: Rect) {
-        self.content_gen = self.content_gen.wrapping_add(1);
         self.dmg(r.expand(SHADOW_PAD));
     }
 
     fn dmg_all(&mut self) {
-        self.content_gen = self.content_gen.wrapping_add(1);
         self.dmg(Rect::new(0, 0, self.w, self.h));
     }
 
@@ -511,6 +515,15 @@ impl Ui {
     }
 
     fn set_focus(&mut self, id: Option<u32>) {
+        if self.focus == id
+            && (id.is_none()
+                || self
+                    .windows
+                    .last()
+                    .is_some_and(|w| Some(w.id) == id && !w.minimized))
+        {
+            return;
+        }
         if let Some(i) = id {
             if let Some(pos) = self.windows.iter().position(|w| w.id == i) {
                 let mut w = self.windows.remove(pos);
@@ -557,6 +570,9 @@ impl Ui {
     }
 
     pub fn handle(&mut self, ev: Ev) -> Action {
+        if !matches!(ev, Ev::MoveTo { .. } | Ev::Rel { wheel: 0, .. }) {
+            self.drag_content = None;
+        }
         match ev {
             Ev::MoveTo { x, y } => self.move_to(x, y),
             Ev::Rel { dx, dy, wheel } => {
@@ -621,13 +637,63 @@ impl Ui {
             }
             return;
         }
-        // Targeted hover invalidation only when pointer enters/leaves the open launcher menu
+        let old_hover = self.hover_damage(prev);
+        let new_hover = self.hover_damage(self.pointer);
+        if prev != self.pointer && (!old_hover.is_empty() || !new_hover.is_empty()) {
+            self.dmg(old_hover.union(new_hover));
+        }
+    }
+
+    fn hover_damage(&self, (x, y): (i32, i32)) -> Rect {
+        if y < PANEL_H {
+            // Keep launcher, theme/blur toggles and task buttons current.
+            return Rect::new(0, 0, self.w, PANEL_H);
+        }
         if self.launcher {
-            let mr = self.menu_rect();
-            if mr.contains(x, y) || mr.contains(prev.0, prev.1) {
-                self.dmg(mr);
+            let menu = self.menu_rect();
+            if menu.contains(x, y) {
+                return Rect::new(
+                    menu.x0,
+                    y / 4 * 4 - MENU_ROW_H,
+                    menu.width(),
+                    MENU_ROW_H * 2,
+                )
+                .intersect(menu);
             }
         }
+        let mut damage = Rect::default();
+        for win in &self.windows {
+            if win.minimized || !win.r.contains(x, y) {
+                continue;
+            }
+            let layout = WindowChromeLayout::compute(win.r);
+            for rect in [layout.btn_close, layout.btn_minimize, layout.btn_maximize] {
+                if rect.contains(x, y) {
+                    damage = damage.union(rect);
+                }
+            }
+            if layout.content.contains(x, y) {
+                match win.kind {
+                    Kind::Files => {
+                        // Hover treatments paint the entire row or button.
+                        damage = damage.union(
+                            Rect::new(
+                                layout.content.x0,
+                                y / 4 * 4 - 26,
+                                layout.content.width(),
+                                56,
+                            )
+                            .intersect(layout.content),
+                        );
+                    }
+                    Kind::Gallery => {
+                        damage = damage.union(layout.content);
+                    }
+                    _ => {}
+                }
+            }
+        }
+        damage
     }
 
     fn scroll(&mut self, wheel: i32) {
@@ -661,7 +727,14 @@ impl Ui {
                 _ => {}
             }
             if changed {
-                self.dmg(r);
+                let damage = if self.windows[i].kind == Kind::Files {
+                    let pane =
+                        SplitPane::horizontal(WindowChromeLayout::compute(r).content, 148).content;
+                    Rect::from_edges(pane.x0, pane.y0 + 36 + 5, pane.x1, pane.y1)
+                } else {
+                    r
+                };
+                self.dmg(damage);
             }
         }
     }
@@ -812,7 +885,6 @@ impl Ui {
         let Some(w) = self.windows.last_mut() else {
             return;
         };
-        let wr = w.r;
         // Sidebar location clicks
         if split.sidebar.contains(x, y) {
             let mut sbs = VStack::padded(split.sidebar, Insets::all(Spacing::SM), Spacing::XS);
@@ -821,7 +893,7 @@ impl Ui {
                 let row = sbs.take(26);
                 if row.contains(x, y) {
                     w.files.navigate(path);
-                    self.dmg(wr);
+                    self.dmg(content);
                     return;
                 }
             }
@@ -837,7 +909,7 @@ impl Ui {
         let up_btn = Rect::new(toolbar.x0 + Spacing::SM, toolbar.y0 + 5, 26, 26);
         if up_btn.contains(x, y) {
             w.files.up();
-            self.dmg(wr);
+            self.dmg(content);
             return;
         }
         let list_y0 = toolbar.y1 + 5;
@@ -855,7 +927,7 @@ impl Ui {
                     w.files.status = format!("{name} · {}", format_size(size));
                 }
             }
-            self.dmg(wr);
+            self.dmg(content);
         }
     }
 
@@ -934,8 +1006,8 @@ impl Ui {
         else {
             return Action::None;
         };
-        let r = w.r;
-        let content_h = WindowChromeLayout::compute(r).content.height();
+        let content = WindowChromeLayout::compute(w.r).content;
+        let content_h = content.height();
         let mut redraw = false;
         match w.kind {
             Kind::Console => {
@@ -984,13 +1056,13 @@ impl Ui {
             _ => {}
         }
         if redraw {
-            self.dmg(r);
+            self.dmg(content);
         }
         Action::None
     }
 
     pub fn drain_console(&mut self) {
-        let mut dirty = vec![];
+        let mut dirty = Rect::default();
         for w in &mut self.windows {
             if let Ok(mut g) = w.con.inbox.lock() {
                 if !g.is_empty() {
@@ -998,17 +1070,24 @@ impl Ui {
                         self.events.push(format!("console-out {l}"));
                     }
                     w.con.lines.append(&mut g);
+                    if self
+                        .drag_content
+                        .as_ref()
+                        .is_some_and(|entry| entry.id == w.id)
+                    {
+                        self.drag_content = None;
+                    }
                     let n = w.con.lines.len();
                     if n > 500 {
                         w.con.lines.drain(..n - 500);
                     }
-                    dirty.push(w.r);
+                    if !w.minimized {
+                        dirty = dirty.union(WindowChromeLayout::compute(w.r).content);
+                    }
                 }
             }
         }
-        for r in dirty {
-            self.dmg(r);
-        }
+        self.dmg(dirty);
     }
 
     pub fn note(&mut self, line: String) {
@@ -1020,7 +1099,14 @@ impl Ui {
             .find(|w| w.kind == Kind::Console && (id.is_none() || Some(w.id) == id));
         if let Some(w) = target {
             w.con.lines.push(line);
-            let r = w.r;
+            if self
+                .drag_content
+                .as_ref()
+                .is_some_and(|entry| entry.id == w.id)
+            {
+                self.drag_content = None;
+            }
+            let r = WindowChromeLayout::compute(w.r).content;
             self.dmg(r);
         }
     }
@@ -1041,46 +1127,174 @@ impl Ui {
 
     // ---------------------------------------------------------------- rendering
 
+    pub fn drag_cache_bytes(&self) -> usize {
+        self.drag_content
+            .as_ref()
+            .map_or(0, |cache| cache.pixels.px.capacity() * size_of::<u32>())
+    }
+
+    fn panel_material(&self) -> Material {
+        MaterialDepth::Regular.tinted(
+            self.theme.colors.surface,
+            self.theme.chrome_blur_tint_alpha(),
+        )
+    }
+
+    fn panel_support(&self) -> Rect {
+        MaterialEngine::support(
+            Rect::new(0, 0, self.w, PANEL_H),
+            self.panel_material(),
+            Rect::new(0, 0, self.w, self.h),
+        )
+    }
+
+    fn composition_damage(&self, blur: bool) -> Rect {
+        let screen = Rect::new(0, 0, self.w, self.h);
+        let mut clip = self.damage.intersect(screen);
+        if !blur || clip.is_empty() {
+            return clip;
+        }
+        let panel = self.panel_support();
+        let menu = self
+            .launcher
+            .then(|| MaterialEngine::support(self.menu_rect(), self.panel_material(), screen));
+        // A bounding union may touch more layers. Close over their support
+        // before drawing any pixels, using stable screen/layer boundaries.
+        loop {
+            let previous = clip;
+            for support in [Some(panel), menu].into_iter().flatten() {
+                if support.overlaps(clip) {
+                    clip = clip.union(support);
+                }
+            }
+            for win in &self.windows {
+                if win.kind == Kind::Gallery && !win.minimized {
+                    let content = WindowChromeLayout::compute(win.r).content.intersect(screen);
+                    if content.overlaps(clip) {
+                        clip = clip.union(content);
+                    }
+                }
+            }
+            if clip == previous {
+                return clip;
+            }
+        }
+    }
+
     pub fn render(
         &mut self,
         surf: &mut Surface,
         fonts: &mut FontEngine,
         materials: &mut MaterialEngine,
-    ) {
+    ) -> (Rect, u64) {
         self.blur_enabled_mirror = materials.policy.enabled;
-        surf.clip = self.damage.clip(self.w, self.h);
-        if surf.clip.is_empty() {
-            return;
+        let mut clip = self.composition_damage(materials.policy.enabled);
+        if clip.is_empty() {
+            return (clip, 0);
         }
+        let damage = self.damage.intersect(surf.bounds());
+        let panel = self.panel_support();
+        let split_panel = materials.policy.enabled
+            && panel.overlaps(damage)
+            && damage.width() < self.w
+            && !self.launcher
+            && !self
+                .windows
+                .iter()
+                .any(|w| w.kind == Kind::Gallery && !w.minimized);
+        let mut split = split_panel;
+        let mut pixels = 0;
+        loop {
+            let quality = materials.admission_cost();
+            // The panel halo spans the display, but exposing part of the strip
+            // does not widen the damage in the rows below it.
+            if split {
+                self.compose_layers(surf, fonts, materials, panel);
+                let below =
+                    Rect::from_edges(damage.x0, damage.y0.max(panel.y1), damage.x1, damage.y1);
+                if !below.is_empty() {
+                    self.compose_layers(surf, fonts, materials, below);
+                }
+                pixels += panel.area() + below.area();
+            } else {
+                self.compose_layers(surf, fonts, materials, clip);
+                pixels += clip.area();
+            }
+            surf.clip = clip;
+            self.compose_chrome(surf, fonts, materials);
+            if quality == materials.admission_cost() {
+                return (clip, pixels);
+            }
+            // Refresh all surfaces after calibration changes their admission.
+            clip = surf.bounds();
+            split = false;
+        }
+    }
 
-        // 1. Monochromatic Sequoia-inspired desktop wallpaper (clipped to damage)
-        surf.draw_wallpaper(&self.theme);
+    fn compose_layers(
+        &mut self,
+        surf: &mut Surface,
+        fonts: &mut FontEngine,
+        materials: &mut MaterialEngine,
+        clip: Rect,
+    ) {
+        surf.clip = clip;
+        let opaque = self.windows.iter().rposition(|win| {
+            if win.minimized {
+                return false;
+            }
+            let body = win.r.inset(Insets::all(Radius::LG));
+            clip.intersect(body) == clip
+                || clip.intersect(WindowChromeLayout::compute(win.r).content) == clip
+        });
+        if opaque.is_none() {
+            // 1. Monochromatic Sequoia-inspired desktop wallpaper (clipped to damage)
+            if let Some(front) = self.windows.iter().rfind(|win| !win.minimized) {
+                // The middle band of a rounded window always covers its
+                // backdrop; the corner bands still need their blend source.
+                let body = front.r.inset(Insets::xy(0, Radius::LG)).intersect(clip);
+                if body.is_empty() {
+                    surf.draw_wallpaper(&self.theme);
+                } else {
+                    for exposed in [
+                        Rect::from_edges(clip.x0, clip.y0, clip.x1, body.y0),
+                        Rect::from_edges(clip.x0, body.y1, clip.x1, clip.y1),
+                        Rect::from_edges(clip.x0, body.y0, body.x0, body.y1),
+                        Rect::from_edges(body.x1, body.y0, clip.x1, body.y1),
+                    ] {
+                        surf.with_clip(exposed, |s| s.draw_wallpaper(&self.theme));
+                    }
+                }
+            } else {
+                surf.draw_wallpaper(&self.theme);
+            }
 
-        // Subtle bottom-right watermark
-        let wm = "AiZO";
-        let wm_style = TextStyle::mono_semibold(TypeScale::CAPTION);
-        let wm_w = fonts.measure(wm, wm_style);
-        fonts.draw_text(
-            surf,
-            self.w - wm_w - 16,
-            self.h - 24,
-            wm,
-            wm_style,
-            self.theme.colors.text_muted,
-        );
+            // Subtle bottom-right watermark
+            let wm = "AiZO";
+            let wm_style = TextStyle::mono_semibold(TypeScale::CAPTION);
+            let wm_w = fonts.measure(wm, wm_style);
+            fonts.draw_text(
+                surf,
+                self.w - wm_w - 16,
+                self.h - 24,
+                wm,
+                wm_style,
+                self.theme.colors.text_muted,
+            );
+        }
 
         let focus = self.focus;
         let pointer = self.pointer;
         let theme = self.theme;
-        let content_gen = self.content_gen;
-        let diag_lines = self.diag_lines();
-        let facts_kernel = self.facts.kernel.clone();
-        let facts_arch = self.facts.arch.clone();
-        let facts_present = self.facts.present.clone();
-        let facts_res = self.facts.res;
+        let diag_lines = self.windows[opaque.unwrap_or(0)..]
+            .iter()
+            .any(|win| win.kind == Kind::Diag && !win.minimized && win.r.overlaps(clip))
+            .then(|| self.diag_lines());
+        let facts = &self.facts;
 
-        // 2. Visible windows in z-order
-        for w in &mut self.windows {
+        // Lower layers are redundant when an opaque body covers the entire
+        // composition clip, including any filter support.
+        for w in &mut self.windows[opaque.unwrap_or(0)..] {
             if w.minimized {
                 continue;
             }
@@ -1093,7 +1307,6 @@ impl Ui {
                 fonts,
                 materials,
                 theme: &theme,
-                content_gen,
             };
             let chrome = draw_window_frame(
                 &mut ctx,
@@ -1109,52 +1322,75 @@ impl Ui {
                 .clip(ctx.surf.w, ctx.surf.h);
             if !ctx.surf.clip.is_empty() {
                 match w.kind {
+                    Kind::Files | Kind::Console
+                        if active
+                            && !w.con.busy.load(Ordering::Relaxed)
+                            && matches!(self.drag, Some(DragMode::Move { id, .. }) if id == w.id)
+                            && !chrome.content.contains(pointer.0, pointer.1)
+                            && w.r.area() * 4 <= DRAG_CONTENT_BYTES =>
+                    {
+                        draw_drag_content(&mut ctx, w, &mut self.drag_content);
+                    }
                     Kind::Console => draw_console(&mut ctx, chrome.content, &w.con, active),
                     Kind::Files => draw_files(&mut ctx, chrome.content, &w.files, pointer),
-                    Kind::Diag => draw_diagnostics(&mut ctx, chrome.content, &diag_lines),
+                    Kind::Diag => draw_diagnostics(
+                        &mut ctx,
+                        chrome.content,
+                        diag_lines.as_deref().unwrap_or(&[]),
+                    ),
                     Kind::Gallery => w.gallery.render(&mut ctx, chrome.content, pointer),
                     Kind::About => draw_about(
                         &mut ctx,
                         chrome.content,
-                        &facts_kernel,
-                        &facts_arch,
-                        &facts_present,
-                        facts_res,
+                        &facts.kernel,
+                        &facts.arch,
+                        &facts.present,
+                        facts.res,
                     ),
                 }
             }
             ctx.surf.clip = prev_clip;
         }
+    }
 
+    fn compose_chrome(
+        &self,
+        surf: &mut Surface,
+        fonts: &mut FontEngine,
+        materials: &mut MaterialEngine,
+    ) {
         // 3. Top system bar (material / optional backdrop blur)
         let mut ctx = DrawCtx {
             surf,
             fonts,
             materials,
-            theme: &theme,
-            content_gen,
+            theme: &self.theme,
         };
-        self.draw_panel(&mut ctx);
+        if self.launcher {
+            let support =
+                MaterialEngine::support(self.menu_rect(), self.panel_material(), ctx.surf.bounds());
+            ctx.materials.capture_backdrop(ctx.surf, support);
+        }
+        ctx.materials.paint_in_domain(
+            ctx.surf,
+            Rect::new(0, 0, self.w, PANEL_H),
+            0,
+            self.panel_material(),
+            Rect::new(0, 0, self.w, self.h),
+        );
 
-        // 4. Compact searchable launcher popover
         if self.launcher {
             self.draw_menu(&mut ctx);
         }
+        self.draw_panel_foreground(&mut ctx);
     }
 
-    fn draw_panel(&self, ctx: &mut DrawCtx<'_>) {
+    fn draw_panel_foreground(&self, ctx: &mut DrawCtx<'_>) {
         let bar = Rect::new(0, 0, self.w, PANEL_H);
         if !bar.overlaps(ctx.surf.clip) {
             return;
         }
         let c = ctx.theme.colors;
-        let mat = Material::BackdropBlur {
-            tint: c.surface,
-            alpha: ctx.theme.chrome_blur_tint_alpha(),
-            radius: 8,
-        };
-        ctx.materials
-            .paint_rounded(ctx.surf, bar, 0, mat, ctx.content_gen);
         ctx.surf
             .fill_rect(Rect::new(0, PANEL_H - 1, self.w, 1), c.separator);
 
@@ -1257,7 +1493,7 @@ impl Ui {
         if !m.expand(SHADOW_PAD).overlaps(ctx.surf.clip) {
             return;
         }
-        draw_popover(ctx, m, Radius::LG, true);
+        draw_captured_popover(ctx, m, Radius::LG);
 
         // Search input at top of launcher
         let search_r = Rect::new(m.x0 + 10, m.y0 + 10, m.width() - 20, 30);
@@ -1408,16 +1644,23 @@ fn draw_console(ctx: &mut DrawCtx<'_>, content: Rect, con: &Console, active: boo
     let line_h = ctx.fonts.line_metrics(style).line_height.max(18);
     let max_rows = (inner.height() / line_h).max(1) as usize;
 
-    let mut all: Vec<String> = con.lines.clone();
-    let prompt = format!("$ {}", con.input);
-    all.push(prompt);
-    let total = all.len();
+    let total = con.lines.len() + 1;
     let end = total.saturating_sub(con.scroll);
     let start = end.saturating_sub(max_rows);
 
-    for (i, line) in all[start..end].iter().enumerate() {
-        let is_prompt = start + i + 1 == total;
-        let y = inner.y0 + i as i32 * line_h;
+    for index in start..end {
+        let y = inner.y0 + (index - start) as i32 * line_h;
+        if y >= ctx.surf.clip.y1 || y + line_h + 4 < ctx.surf.clip.y0 {
+            continue;
+        }
+        let is_prompt = index == con.lines.len();
+        let prompt;
+        let line = if is_prompt {
+            prompt = format!("$ {}", con.input);
+            &prompt
+        } else {
+            &con.lines[index]
+        };
         let shown = ctx.fonts.truncate(line, style, inner.width() - 10);
         let fg = if is_prompt {
             c.text_primary
@@ -1433,6 +1676,52 @@ fn draw_console(ctx: &mut DrawCtx<'_>, content: Rect, con: &Console, active: boo
             ctx.surf
                 .fill_rect(Rect::new(end_x + 2, y + 2, 7, line_h - 5), c.accent);
         }
+    }
+}
+
+fn draw_drag_content(ctx: &mut DrawCtx<'_>, win: &Window, cached: &mut Option<DragContent>) {
+    let local = Rect::new(0, 0, win.r.width(), win.r.height());
+    if let Some(entry) = cached.as_ref() {
+        if entry.id != win.id || entry.theme != ctx.theme.mode || entry.pixels.bounds() != local {
+            *cached = None;
+        }
+    }
+    let entry = cached.get_or_insert_with(|| {
+        let mut pixels = Surface::new(local.width(), local.height(), ctx.theme.colors.surface);
+        let mut draw = DrawCtx {
+            surf: &mut pixels,
+            fonts: ctx.fonts,
+            materials: ctx.materials,
+            theme: ctx.theme,
+        };
+        let pointer = (-1, -1);
+        let chrome = draw_window_frame(
+            &mut draw,
+            local,
+            win.kind.icon(),
+            win.kind.title(),
+            true,
+            pointer,
+        );
+        draw.surf.clip = chrome.content;
+        if win.kind == Kind::Files {
+            draw_files(&mut draw, chrome.content, &win.files, pointer);
+        } else {
+            draw_console(&mut draw, chrome.content, &win.con, true);
+        }
+        DragContent {
+            id: win.id,
+            theme: ctx.theme.mode,
+            pixels,
+        }
+    });
+    let scratch = &entry.pixels;
+    let vis = ctx.surf.clip;
+    let size = vis.width() as usize;
+    for y in vis.y0..vis.y1 {
+        let src = ((y - win.r.y0) * scratch.w + vis.x0 - win.r.x0) as usize;
+        let dst = (y * ctx.surf.w + vis.x0) as usize;
+        ctx.surf.px[dst..dst + size].copy_from_slice(&scratch.px[src..src + size]);
     }
 }
 
@@ -1553,6 +1842,9 @@ fn draw_files(ctx: &mut DrawCtx<'_>, content: Rect, files: &Files, pointer: (i32
             list_area.width(),
             row_h,
         );
+        if !rr.expand(4).overlaps(ctx.surf.clip) {
+            continue;
+        }
         let st = if files.selected == Some(idx) {
             WidgetState::Selected
         } else if rr.contains(pointer.0, pointer.1) {
@@ -1878,5 +2170,114 @@ mod tests {
             "outside the damage rect stays untouched"
         );
         assert_ne!(surf.px[(620 * 1024 + 920) as usize], 0x0012_3456);
+    }
+
+    fn check_partial(
+        u: &mut Ui,
+        partial: &mut Surface,
+        fonts: &mut FontEngine,
+        mats: &mut MaterialEngine,
+    ) {
+        let damage = u.render(partial, fonts, mats);
+        let mut full = Surface::new(u.w, u.h, Color::hex(0xff00ff));
+        u.damage = Rect::new(0, 0, u.w, u.h);
+        let mut reference = MaterialEngine::new(mats.policy);
+        let drag = u.drag.take();
+        u.render(&mut full, fonts, &mut reference);
+        u.drag = drag;
+        if let Some(i) = partial.px.iter().zip(&full.px).position(|(a, b)| a != b) {
+            panic!(
+                "partial mismatch at ({}, {}) for {damage:?}: {:06x} != {:06x}",
+                i % u.w as usize,
+                i / u.w as usize,
+                partial.px[i],
+                full.px[i]
+            );
+        }
+        u.damage = Rect::default();
+    }
+
+    #[test]
+    fn partial_composition_matches_full_through_material_halos_and_layer_changes() {
+        let mut u = ui();
+        let mut partial = Surface::new(u.w, u.h, Color::hex(0));
+        let mut fonts = FontEngine::load_system();
+        let mut mats = MaterialEngine::new(BlurPolicy {
+            budget_us: 1_000_000,
+            ..Default::default()
+        });
+        u.open(Kind::Files);
+        u.open(Kind::About);
+        u.windows[0].r = Rect::new(-29, PANEL_H + 8, 620, 395);
+        u.windows[1].r = Rect::new(70, 96, 520, 350);
+        check_partial(&mut u, &mut partial, &mut fonts, &mut mats);
+
+        u.toggle_launcher(true);
+        check_partial(&mut u, &mut partial, &mut fonts, &mut mats);
+        u.move_to(73, 142);
+        check_partial(&mut u, &mut partial, &mut fonts, &mut mats);
+
+        let old = u.windows[0].r;
+        u.windows[0].r = old.translate(17, 7);
+        u.dmg_window(old.union(u.windows[0].r));
+        check_partial(&mut u, &mut partial, &mut fonts, &mut mats);
+        u.toggle_launcher(false);
+        check_partial(&mut u, &mut partial, &mut fonts, &mut mats);
+        assert!(mats.blur_hits > 0 && mats.blur_misses > 1);
+        assert_eq!(mats.blur_fallbacks, 0);
+    }
+
+    #[test]
+    fn partial_gallery_composition_keeps_sampling_domain_when_scrolled() {
+        let mut u = ui();
+        let mut partial = Surface::new(u.w, u.h, Color::hex(0));
+        let mut fonts = FontEngine::load_system();
+        let mut mats = MaterialEngine::new(BlurPolicy {
+            budget_us: 1_000_000,
+            ..Default::default()
+        });
+        u.open(Kind::Gallery);
+        u.windows[0].gallery.scroll = 350;
+        check_partial(&mut u, &mut partial, &mut fonts, &mut mats);
+        let misses = mats.blur_misses;
+        let content = WindowChromeLayout::compute(u.windows[0].r).content;
+        u.dmg(Rect::new(content.x0 + 22, content.y0 + 180, 3, 3));
+        check_partial(&mut u, &mut partial, &mut fonts, &mut mats);
+        assert!(misses > 1 && mats.blur_hits > 0);
+    }
+    #[test]
+    fn dragged_file_content_matches_uncached_render_after_move() {
+        let mut u = ui();
+        let mut partial = Surface::new(u.w, u.h, Color::hex(0));
+        let mut fonts = FontEngine::load_system();
+        let mut mats = MaterialEngine::new(BlurPolicy {
+            budget_us: 1_000_000,
+            ..Default::default()
+        });
+        u.open(Kind::Console);
+        u.open(Kind::Files);
+        check_partial(&mut u, &mut partial, &mut fonts, &mut mats);
+        let file = u.windows.last().unwrap().r;
+        u.handle(Ev::MoveTo {
+            x: file.x0 + 110,
+            y: file.y0 + 12,
+        });
+        u.handle(Ev::Button {
+            code: input::BTN_LEFT,
+            down: true,
+        });
+        for (dx, dy) in [(35, -24), (111, 90), (-145, 35)] {
+            u.handle(Ev::MoveTo {
+                x: file.x0 + 110 + dx,
+                y: file.y0 + 12 + dy,
+            });
+            check_partial(&mut u, &mut partial, &mut fonts, &mut mats);
+            assert!(u.drag_content.is_some());
+        }
+        u.handle(Ev::Button {
+            code: input::BTN_LEFT,
+            down: false,
+        });
+        assert!(u.drag_content.is_none());
     }
 }

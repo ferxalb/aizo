@@ -1,6 +1,6 @@
 # AiZO Graphics & Typography (`graphics/`)
 
-AiZO OS uses **Profile A** (ADR 0012, ADR 0014): a native Rust desktop shell (`aizo-shell`) built on **`aizo-ui`** running directly over Linux KMS/DRM dumb buffers and `evdev` input — with zero C++/Mesa/Chromium/WebView dependencies and an untouched headless profile.
+AiZO OS uses **Profile A**. The native Rust desktop shell (`aizo-shell`) uses `aizo-ui` and runs directly over Linux KMS/DRM dumb buffers and `evdev`. The software compositor supports damage-aware backdrop materials. [Graphics ADR](../docs/adr/0012-graphics-reference-architecture.md) · [UI Kit ADR](../docs/adr/0014-native-ui-kit.md) · [Composition ADR](../docs/adr/0015-backdrop-composition.md)
 
 ## Bundled Fonts (`graphics/fonts/`)
 
@@ -18,6 +18,7 @@ Fonts and license notices are installed into `/usr/share/fonts/aizo/` exclusivel
 - `aizo.theme=dark|light` — initial appearance (`dark`, default)
 
 ## Validation & Reports
-- Real QEMU QMP scanout & input tests: `tests/gfx/test_desktop.py` (screenshots in `docs/screenshots/m003/`)
-- Benchmarks (`blur-on` vs `blur-off`, resolutions, present modes): `benchmarks/scripts/gfx_bench.py`
-- Documentation: `docs/ui-kit.md`, `docs/adr/0012-graphics-reference-architecture.md`, `docs/adr/0014-native-ui-kit.md`, `docs/m003-ui-kit-report.md`
+
+- QEMU QMP scanout and input tests cover five resolutions, repeated boots, and the moving Gallery backdrop scene. [Test suite](../tests/gfx/test_desktop.py) · [Canonical guest screenshots](../docs/screenshots/m004/)
+- Run `AIZO_GFX_SUITE=blur make benchmark BENCHMARK=gfx` with graphics artifacts in `artifacts/`. The report documents matched image packaging and benchmark options. [M004 report](../docs/m004-composition-report.md) · [Raw benchmarks](../benchmarks/results/m004-tcg-matched/README.md)
+- Widget and material APIs are documented in the developer guide. [UI Kit guide](../docs/ui-kit.md)

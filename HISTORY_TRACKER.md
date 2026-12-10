@@ -155,6 +155,40 @@ Run on the Intel iMac with HVF (`tests/hvf/smoke.sh`, then ksft + gfx bench); in
 Run full regression + 30-run benchmarks on hardware-accelerated KVM/HVF; run `test_resolutions` and `test_repeated_boot_cycles`; rebuild production rootfs via `make rootfs`; evaluate Wayland client compatibility path (ADR 0012).
 
 ---
+## Milestone 004 — Native Composition & Material Engine
+
+- **Date** 2026-12-10. Baseline `7a9efcedc01a030f08eb7b03dbdfa206b026afd7`. Matched runs used QEMU 10.0.13 TCG on Linux 6.18.64 with a two-CPU quota, one guest vCPU, 256 MiB guest RAM, and page flips.
+- **Integrated** Solid, Thin, Regular and Thick materials use stable sampling support, expanded composition damage, fresh sibling captures, bounded cache and scratch storage, and deadline fallback. The renderer uses indexed wallpaper storage, opaque-window culling, reusable drag content, clipped glyph blending, and separate cursor damage.
+
+### Preliminary results
+
+Medians of two active runs per shell with blur enabled at 1024×768.
+
+| Workload | Mean frame ms, M003 → M004 | Frame p95 ms, M003 → M004 |
+|---|---:|---:|
+| Window movement | 7.54 → 7.42 | 10.16 → 9.62 |
+| Terminal | 8.22 → 5.84 | 12.07 → 9.24 |
+| File browsing | 11.20 → 9.81 | 16.02 → 14.81 |
+| Render stress | 13.79 → 15.35 | 20.07 → 26.89 |
+
+Idle shell RSS was 10,276 → 8,126 KiB. Each eight-second idle window recorded one wakeup and zero rendered frames. At 1920×1080, single-run idle RSS was 20,376 → 14,540 KiB. The report includes input latency, CPU, startup, PSS, cache and allocation counters, and the recorded rendering experiments. [M004 report](docs/m004-composition-report.md)
+
+### Verification and corrections
+
+- Passed 65 Rust tests including pixel parity, five min-kernel configuration tests, and the canonical Buildroot pipeline.
+- Canonical boot and isolation passed for both BusyBox and AiZO PID 1. The suites passed 16 integration checks and four desktop tests covering five resolutions, three repeated desktop boots, and the moving Gallery backdrop. The canonical guest produced 17 QMP screenshots.
+- Fixed the BusyBox overlay's missing early mounts and the Makefile's test discovery. The timed comparison used identical temporary BusyBox-static bases and the same pinned kernel. The paired graphics archives reproduced byte for byte.
+
+### Open
+
+Render stress still regresses in mean and p95 frame time. KVM and HVF were unavailable on the benchmark host. Debug-kernel KUnit execution remains open.
+
+### Evidence
+
+[Composition report](docs/m004-composition-report.md) · [ADR 0015](docs/adr/0015-backdrop-composition.md) · [Raw benchmarks and experiments](benchmarks/results/m004-tcg-matched/README.md) · [Canonical screenshots](docs/screenshots/m004/)
+
+---
+
 <!-- Template for next entry:
 ## Milestone NNN — Title
 - Date / branch / environment (accelerator!)

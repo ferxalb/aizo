@@ -26,7 +26,6 @@ fn render_gallery(out_ppm: &Path, mode: ThemeMode, blur: bool) {
         fonts: &mut fonts,
         materials: &mut mats,
         theme: &theme,
-        content_gen: 1,
     };
     gallery.render(&mut ctx, Rect::new(0, 0, w, h), (0, 0));
     std::fs::write(out_ppm, surf.to_ppm()).expect("write ppm");

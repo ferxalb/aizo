@@ -5,7 +5,7 @@
 use crate::font::{FontEngine, TextStyle, TypeScale};
 use crate::geom::Rect;
 use crate::icon::{draw_icon, Icon};
-use crate::material::{Material, MaterialEngine};
+use crate::material::{Material, MaterialDepth, MaterialEngine};
 use crate::surface::Surface;
 use crate::tokens::{Color, Elevation, Radius, Spacing, Theme};
 
@@ -35,7 +35,6 @@ pub struct DrawCtx<'a> {
     pub fonts: &'a mut FontEngine,
     pub materials: &'a mut MaterialEngine,
     pub theme: &'a Theme,
-    pub content_gen: u64,
 }
 
 /// Horizontal or vertical 1px hairline separator.
@@ -51,8 +50,7 @@ pub fn draw_card(
     material: Material,
     border: Option<Color>,
 ) {
-    ctx.materials
-        .paint_rounded(ctx.surf, r, radius, material, ctx.content_gen);
+    ctx.materials.paint_rounded(ctx.surf, r, radius, material);
     if let Some(bc) = border {
         ctx.surf.stroke_rounded_rect(r, radius, bc, 255);
     }
@@ -60,22 +58,30 @@ pub fn draw_card(
 
 /// Popover / menu surface with restrained drop shadow, material/blur backdrop, and border.
 pub fn draw_popover(ctx: &mut DrawCtx<'_>, r: Rect, radius: i32, use_blur: bool) {
-    ctx.surf
-        .draw_shadow(r, radius, Elevation::POPOVER, ctx.theme.colors.shadow_color);
+    draw_popover_body(ctx, r, radius, use_blur, false);
+}
+
+pub fn draw_captured_popover(ctx: &mut DrawCtx<'_>, r: Rect, radius: i32) {
+    draw_popover_body(ctx, r, radius, true, true);
+}
+
+fn draw_popover_body(ctx: &mut DrawCtx<'_>, r: Rect, radius: i32, use_blur: bool, captured: bool) {
     let mat = if use_blur {
-        Material::BackdropBlur {
-            tint: ctx.theme.colors.surface,
-            alpha: ctx.theme.chrome_blur_tint_alpha(),
-            radius: 10,
-        }
+        MaterialDepth::Regular.tinted(ctx.theme.colors.surface, ctx.theme.chrome_blur_tint_alpha())
     } else {
         Material::Translucent {
             tint: ctx.theme.colors.surface,
             alpha: ctx.theme.chrome_translucent_alpha(),
         }
     };
-    ctx.materials
-        .paint_rounded(ctx.surf, r, radius, mat, ctx.content_gen);
+    ctx.materials.paint_over(
+        ctx.surf,
+        r,
+        radius,
+        mat,
+        (ctx.surf.bounds(), captured),
+        |s| s.draw_shadow(r, radius, Elevation::POPOVER, ctx.theme.colors.shadow_color),
+    );
     ctx.surf
         .stroke_rounded_rect(r, radius, ctx.theme.colors.border_strong, 255);
 }
@@ -505,7 +511,13 @@ pub const WINDOW_TITLE_H: i32 = 34;
 impl WindowChromeLayout {
     pub fn compute(r: Rect) -> Self {
         let titlebar = Rect::new(r.x0, r.y0, r.width(), WINDOW_TITLE_H);
-        let content = Rect::from_edges(r.x0 + 1, r.y0 + WINDOW_TITLE_H, r.x1 - 1, r.y1 - 1);
+        // Keep rectangular app fills within the opaque part of the lower corners.
+        let content = Rect::from_edges(
+            r.x0 + 1,
+            r.y0 + WINDOW_TITLE_H,
+            r.x1 - 1,
+            r.y1 - Spacing::SM,
+        );
         let bw = 24;
         let bh = 22;
         let by = r.y0 + (WINDOW_TITLE_H - bh) / 2;
@@ -551,9 +563,12 @@ pub fn draw_window_frame(
     } else {
         c.surface_inactive
     };
-    ctx.surf.fill_rounded_rect(r, Radius::LG, body_bg, 255);
+    ctx.surf.with_clip(
+        Rect::from_edges(r.x0, layout.titlebar.y1, r.x1, r.y1),
+        |s| s.fill_rounded_rect(r, Radius::LG, body_bg, 255),
+    );
 
-    // 3. Titlebar band clipped to top rounded rect
+    // 3. Titlebar band shares the corner edge with the window body.
     let tb_bg = if active {
         c.titlebar_active
     } else {

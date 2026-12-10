@@ -102,6 +102,8 @@ pub struct FontEngine {
     cache: HashMap<GlyphKey, CachedGlyph>,
     fifo: VecDeque<GlyphKey>,
     pub loaded_count: usize,
+    pub glyph_hits: u64,
+    pub glyph_misses: u64,
 }
 
 impl Default for FontEngine {
@@ -152,6 +154,8 @@ impl FontEngine {
             cache: HashMap::with_capacity(256),
             fifo: VecDeque::with_capacity(256),
             loaded_count,
+            glyph_hits: 0,
+            glyph_misses: 0,
         }
     }
 
@@ -175,6 +179,8 @@ impl FontEngine {
             cache: HashMap::with_capacity(256),
             fifo: VecDeque::with_capacity(256),
             loaded_count,
+            glyph_hits: 0,
+            glyph_misses: 0,
         }
     }
 
@@ -185,6 +191,8 @@ impl FontEngine {
             cache: HashMap::new(),
             fifo: VecDeque::new(),
             loaded_count: 0,
+            glyph_hits: 0,
+            glyph_misses: 0,
         }
     }
 
@@ -301,6 +309,13 @@ impl FontEngine {
         out
     }
 
+    pub fn glyph_cache_bytes(&self) -> usize {
+        self.cache
+            .values()
+            .map(|glyph| glyph.alpha.capacity())
+            .sum()
+    }
+
     fn get_or_rasterize(&mut self, slot: usize, size: f32, ch: char) -> Option<&CachedGlyph> {
         let px_tenths = (size * 10.0).round().clamp(40.0, 2000.0) as u16;
         let key = GlyphKey {
@@ -309,6 +324,7 @@ impl FontEngine {
             ch,
         };
         if !self.cache.contains_key(&key) {
+            self.glyph_misses += 1;
             let face = self.faces[slot].as_ref()?;
             let scale = PxScale::from(px_tenths as f32 / 10.0);
             let sf = face.as_scaled(scale);
@@ -351,6 +367,8 @@ impl FontEngine {
             }
             self.fifo.push_back(key);
             self.cache.insert(key, cg);
+        } else {
+            self.glyph_hits += 1;
         }
         self.cache.get(&key)
     }
@@ -398,16 +416,21 @@ impl FontEngine {
                         && gy0 + cg.h as i32 > surf.clip.y0
                         && gy0 < surf.clip.y1
                     {
-                        for row in 0..cg.h {
-                            let py = gy0 + row as i32;
-                            if py < surf.clip.y0 || py >= surf.clip.y1 {
-                                continue;
-                            }
-                            let row_off = row * cg.w;
-                            for col in 0..cg.w {
-                                let a = cg.alpha[row_off + col];
-                                if a != 0 {
-                                    surf.blend_pixel(gx0 + col as i32, py, color, a);
+                        let clip = surf.clip;
+                        let x0 = gx0.max(clip.x0);
+                        let x1 = (gx0 + cg.w as i32).min(clip.x1);
+                        let y0 = gy0.max(clip.y0);
+                        let y1 = (gy0 + cg.h as i32).min(clip.y1);
+                        let width = (x1 - x0) as usize;
+                        for y in y0..y1 {
+                            let dst = (y * surf.w + x0) as usize;
+                            let src = (y - gy0) as usize * cg.w + (x0 - gx0) as usize;
+                            for (pixel, &coverage) in surf.px[dst..dst + width]
+                                .iter_mut()
+                                .zip(&cg.alpha[src..src + width])
+                            {
+                                if coverage != 0 {
+                                    *pixel = Color::blend_over(*pixel, color, coverage);
                                 }
                             }
                         }

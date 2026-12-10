@@ -193,7 +193,12 @@ impl Input {
                     }
                     0 /* EV_SYN */ if d.pending_abs => {
                         d.pending_abs = false;
-                        out.push(Ev::MoveTo { x: d.cur_x, y: d.cur_y });
+                        let motion = Ev::MoveTo { x: d.cur_x, y: d.cur_y };
+                        if let Some(last @ Ev::MoveTo { .. }) = out.last_mut() {
+                            *last = motion;
+                        } else {
+                            out.push(motion);
+                        }
                     }
                     _ => {}
                 }

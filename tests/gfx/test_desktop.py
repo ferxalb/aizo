@@ -1,13 +1,13 @@
-"""AiZO graphical validation (M003 UI Kit & Desktop Evolution). Boots the real guest (virtio-gpu, virtio keyboard + tablet)
+"""AiZO graphical validation (Native UI Kit and compositor). Boots the real guest (virtio-gpu, virtio keyboard + tablet)
 and checks, from the host: real guest-rendered pixels (QMP screendump of the guest scanout), screenshot integrity, desktop
 readiness, launcher & search, window creation, Console + Files + Diagnostics + UI Kit Gallery rendering and real input,
 window dragging, Dark/Light theme switching, Pulse telemetry, graceful shutdown, resolutions and repeated boot cycles.
-Screenshots are written to docs/screenshots/m003/ (override: AIZO_GFX_SHOTS)."""
+Screenshots are written to docs/screenshots/m004/ (override: AIZO_GFX_SHOTS)."""
 import json, os, re, sys, time, unittest
 sys.path.insert(0, os.path.dirname(__file__))
 from gfxlib import *
 
-SHOTS = os.environ.get("AIZO_GFX_SHOTS", os.path.join(ROOT, "docs/screenshots/m003"))
+SHOTS = os.environ.get("AIZO_GFX_SHOTS", os.path.join(ROOT, "docs/screenshots/m004"))
 BAD = ("Kernel panic", "Oops:", "BUG:", "general protection fault", "Call Trace:")
 MENU_X = 80
 MENU_Y = {
@@ -130,6 +130,36 @@ class Desktop(unittest.TestCase):
             self.assertIn("powering off", txt)
             for bad in BAD:
                 self.assertNotIn(bad, txt)
+        finally:
+            g.kill()
+
+    def test_material_gallery(self):
+        g = Guest(tag="materials", logdir=os.path.join(ROOT, "tests/gfx/logs")).start()
+        try:
+            self.assertIsNotNone(g.wait_for(r"AIZO-SHELL ready[^\r\n]*modes=\d+", 150))
+            g.click(36, 14)
+            self.assertTrue(ev(g, "launcher open"))
+            g.click(MENU_X, MENU_Y["Gallery"])
+            self.assertTrue(ev(g, "window-open UI Kit Gallery"))
+            g.key("pgdn")
+            time.sleep(0.3)
+            g.key("pgdn")
+            time.sleep(0.8)
+            g.move(240, 430)
+            time.sleep(0.5)
+            before = shot(g, "materials-blur-on")
+            g.move(540, 430)
+            time.sleep(0.5)
+            moved = shot(g, "materials-moved")
+            self.assertGreater(region_diff(before, moved, 70, 350, 720, 500), 1_000)
+            g.click(974, 16)
+            self.assertTrue(ev(g, "blur off"))
+            g.move(540, 430)
+            time.sleep(0.7)
+            fallback = shot(g, "materials-blur-off")
+            self.assertGreater(region_diff(moved, fallback, 70, 350, 720, 500), 1_000)
+            for bad in BAD:
+                self.assertNotIn(bad, g.text())
         finally:
             g.kill()
 

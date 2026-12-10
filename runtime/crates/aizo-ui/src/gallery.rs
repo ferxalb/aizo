@@ -6,7 +6,7 @@ use crate::font::{TextStyle, TypeScale};
 use crate::geom::{Insets, Rect};
 use crate::icon::{draw_icon, Icon};
 use crate::layout::{Align, Grid, HStack, SplitPane, VStack};
-use crate::material::Material;
+use crate::material::MaterialDepth;
 use crate::tokens::{Radius, Spacing, ThemeMode};
 use crate::widgets::{
     draw_button, draw_icon_button, draw_list_item, draw_scrollbar, draw_segmented_control,
@@ -476,35 +476,37 @@ impl GalleryState {
         );
         let mat_band = vs.take(120);
         // Abstract accent/slate backdrop strip so Opaque vs Translucent vs Blur is unmistakable
-        draw_material_backdrop(ctx, mat_band);
+        draw_material_backdrop(ctx, mat_band, pointer);
         let mat_inner = mat_band.inset(Insets::all(Spacing::MD));
-        let mat_grid = Grid::new(mat_inner, 3, mat_inner.height(), Spacing::MD, 0);
+        let mat_grid = Grid::new(mat_inner, 4, mat_inner.height(), Spacing::SM, 0);
         let mat_specs = [
-            ("Opaque", Material::Opaque(c.surface)),
-            (
-                "Translucent",
-                Material::Translucent {
-                    tint: c.surface,
-                    alpha: 185,
-                },
-            ),
-            (
-                if ctx.materials.policy.enabled {
-                    "Blur material"
-                } else {
-                    "Blur (fallback)"
-                },
-                Material::BackdropBlur {
-                    tint: c.surface,
-                    alpha: 150,
-                    radius: 10,
-                },
-            ),
+            ("Solid", MaterialDepth::Solid),
+            ("Thin", MaterialDepth::Thin),
+            ("Regular", MaterialDepth::Regular),
+            ("Thick", MaterialDepth::Thick),
         ];
-        for (i, (label, mat)) in mat_specs.iter().enumerate() {
-            let card_r = mat_grid.cell(i);
-            ctx.materials
-                .paint_rounded(ctx.surf, card_r, Radius::MD, *mat, ctx.content_gen);
+        let cards: [Rect; 4] = std::array::from_fn(|i| {
+            let cell = mat_grid.cell(i);
+            if matches!(i, 1 | 2) {
+                Rect::from_edges(cell.x0 - 6, cell.y0, cell.x1 + 6, cell.y1)
+            } else {
+                cell
+            }
+        });
+        let backdrop = mat_band.intersect(ctx.surf.clip);
+        ctx.materials.capture_backdrop(ctx.surf, backdrop);
+        for (i, (_, depth)) in mat_specs.iter().enumerate() {
+            let card_r = cards[i];
+            ctx.materials.paint_captured(
+                ctx.surf,
+                card_r,
+                Radius::MD,
+                depth.tinted(c.surface, 147),
+                backdrop,
+            );
+        }
+        for (i, (label, _)) in mat_specs.iter().enumerate() {
+            let card_r = cards[i];
             ctx.surf
                 .stroke_rounded_rect(card_r, Radius::MD, c.border_strong, 175);
             let cx = (card_r.x0 + card_r.x1) as f32 * 0.5;
@@ -654,57 +656,31 @@ impl GalleryState {
     }
 }
 
-fn draw_material_backdrop(ctx: &mut DrawCtx<'_>, r: Rect) {
-    let vis = r.intersect(ctx.surf.clip);
-    if vis.is_empty() {
-        return;
-    }
-    let base = ctx.theme.colors.canvas;
-    let accent = ctx.theme.colors.accent;
-    let wf = r.width().max(1) as f32;
-    let hf = r.height().max(1) as f32;
-    let rad = Radius::MD as f32;
-    ctx.surf.fill_rounded_rect(r, Radius::MD, base, 255);
-    ctx.surf.with_clip(r, |s| {
-        let vis = r.intersect(s.clip);
-        let cx_l = r.x0 as f32 + rad;
-        let cx_r = r.x1 as f32 - rad;
-        let cy_t = r.y0 as f32 + rad;
-        let cy_b = r.y1 as f32 - rad;
-        for y in vis.y0..vis.y1 {
-            let yn = (y - r.y0) as f32 / hf;
-            let in_yc = y < r.y0 + Radius::MD || y >= r.y1 - Radius::MD;
-            let dy = if y < r.y0 + Radius::MD {
-                (y as f32 + 0.5) - cy_t
-            } else {
-                (y as f32 + 0.5) - cy_b
-            };
-            for x in vis.x0..vis.x1 {
-                if in_yc && (x < r.x0 + Radius::MD || x >= r.x1 - Radius::MD) {
-                    let dx = if x < r.x0 + Radius::MD {
-                        (x as f32 + 0.5) - cx_l
-                    } else {
-                        (x as f32 + 0.5) - cx_r
-                    };
-                    if (dx * dx + dy * dy).sqrt() > rad - 0.5 {
-                        continue;
-                    }
-                }
-                let xn = (x - r.x0) as f32 / wf;
-                let d1 = ((xn - 0.22).powi(2) * 1.4 + (yn - 0.35).powi(2) * 2.5).sqrt();
-                let d2 = ((xn - 0.78).powi(2) * 1.2 + (yn - 0.72).powi(2) * 2.2).sqrt();
-                let band1 = (1.0 - d1 * 1.45).clamp(0.0, 1.0);
-                let band2 = (1.0 - d2 * 1.35).clamp(0.0, 1.0);
-                let stripe = (((xn * 5.0 - yn * 2.5).sin() * 0.5 + 0.5) * 0.35) * (band1 + band2);
-                let t = ((band1 * 0.55 + band2 * 0.50 + stripe) * 210.0).clamp(0.0, 215.0) as u8;
-                if t > 0 {
-                    s.blend_pixel(x, y, accent, t);
-                }
+fn draw_material_backdrop(ctx: &mut DrawCtx<'_>, r: Rect, pointer: (i32, i32)) {
+    let colors = ctx.theme.colors;
+    ctx.surf.with_clip(r, |surf| {
+        surf.fill_rect(r, colors.canvas);
+        // An invariant, high-frequency target for inspecting reconstruction and
+        // a large hard edge that moves with input without waking an idle shell.
+        let tile = Spacing::SM;
+        for y in (r.y0..r.y1).step_by((2 * tile) as usize) {
+            for x in (r.x0..r.x1).step_by((2 * tile) as usize) {
+                surf.fill_rect(Rect::new(x, y, tile, tile), colors.text_muted);
+                surf.fill_rect(Rect::new(x + tile, y + tile, tile, tile), colors.text_muted);
             }
         }
+        let edge = if r.contains(pointer.0, pointer.1) {
+            pointer.0
+        } else {
+            r.x0 + r.width() / 2
+        };
+        surf.fill_rounded_rect(
+            Rect::new(edge - 18, r.y0 + Spacing::XS, 36, r.height() - Spacing::SM),
+            Radius::LG,
+            colors.accent,
+            255,
+        );
     });
-    ctx.surf
-        .stroke_rounded_rect(r, Radius::MD, ctx.theme.colors.border_subtle, 255);
 }
 
 #[cfg(test)]
@@ -727,7 +703,6 @@ mod tests {
             fonts: &mut fonts,
             materials: &mut mats,
             theme: &theme,
-            content_gen: 1,
         };
         g.render(&mut ctx, Rect::new(0, 0, 720, 820), (0, 0));
 

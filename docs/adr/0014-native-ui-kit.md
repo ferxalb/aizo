@@ -4,6 +4,8 @@
 - **Date:** 2026-12-09
 - **Context:** AiZO OS (ADR 0012, Profile A) provides a direct KMS/DRM + evdev software-rendered shell (`aizo-shell`). Previously, colors, 8x16 bitmap text, layout, and window chrome were hardcoded inside `aizo-shell`. Evolving toward a coherent, refined native desktop requires a reusable UI component layer without introducing Chromium, Electron, WebView, GPUI, or a heavyweight C++/Mesa stack.
 
+The M004 compositor updates the material and cache design recorded here. [ADR 0015](0015-backdrop-composition.md)
+
 ## Decisions
 
 1. **Dedicated `#![forbid(unsafe_code)]` UI crate (`runtime/crates/aizo-ui`)**

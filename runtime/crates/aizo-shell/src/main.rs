@@ -31,6 +31,10 @@ fn cmdline_arg(key: &str) -> Option<String> {
 struct Timing {
     frame_us: Vec<u32>,
     latency_us: Vec<u32>,
+    compose_us: u64,
+    present_us: u64,
+    composed_pixels: u64,
+    drag_cache_peak: usize,
 }
 
 fn pct(v: &[u32], p: f64) -> u32 {
@@ -82,7 +86,7 @@ fn guest_cpu() -> (u64, u64) {
     (busy, busy + v[3] + v[4] + v[7])
 }
 
-fn self_metrics() -> String {
+fn self_metrics((cpu_busy, cpu_total): (u64, u64)) -> String {
     let st = std::fs::read_to_string("/proc/self/stat").unwrap_or_default();
     let ticks = st.rfind(')').and_then(|i| {
         let f: Vec<&str> = st[i + 1..].split_whitespace().collect();
@@ -129,10 +133,18 @@ fn self_metrics() -> String {
                     .ok()
             })
         });
+    let smaps = std::fs::read_to_string("/proc/self/smaps_rollup").unwrap_or_default();
+    let pss = smaps.lines().find_map(|line| {
+        line.strip_prefix("Pss:")?
+            .split_whitespace()
+            .next()?
+            .parse::<u64>()
+            .ok()
+    });
     format!(
-        "guest_cpu_busy={} guest_cpu_total={} pulse_running={} pulse_rss_kb={} pulse_cpu_ticks={} uptime={:.3} mem_total_kb={} mem_available_kb={} shell_rss_kb={} shell_hwm_kb={} shell_cpu_ticks={} shell_ctxt_vol={}",
-        guest_cpu().0,
-        guest_cpu().1,
+        "guest_cpu_busy={} guest_cpu_total={} pulse_running={} pulse_rss_kb={} pulse_cpu_ticks={} uptime={:.3} mem_total_kb={} mem_available_kb={} shell_rss_kb={} shell_hwm_kb={} shell_cpu_ticks={} shell_ctxt_vol={} shell_pss_kb={}",
+        cpu_busy,
+        cpu_total,
         ppid.is_some() && pticks.is_some(),
         prss.unwrap_or(0),
         pticks.unwrap_or(0),
@@ -142,7 +154,8 @@ fn self_metrics() -> String {
         kb("VmRSS:").unwrap_or(0),
         kb("VmHWM:").unwrap_or(0),
         ticks.unwrap_or(0),
-        kb("voluntary_ctxt_switches:").unwrap_or(0)
+        kb("voluntary_ctxt_switches:").unwrap_or(0),
+        pss.map_or_else(|| "unavailable".into(), |value| value.to_string())
     )
 }
 
@@ -329,14 +342,19 @@ fn main() {
                        fonts: &mut FontEngine,
                        mats: &mut MaterialEngine,
                        cursor: &Rect,
+                       cursor_damage: Rect,
                        frames: &mut u64,
                        timing: &mut Timing| {
-        let dmg = ui.damage;
-        if dmg.is_empty() {
+        if ui.damage.is_empty() && cursor_damage.is_empty() {
             return;
         }
         let t0 = Instant::now();
-        ui.render(surf, fonts, mats);
+        let (composed, pixels) = ui.render(surf, fonts, mats);
+        let after_compose = Instant::now();
+        timing.compose_us += after_compose.duration_since(t0).as_micros() as u64;
+        timing.composed_pixels += pixels;
+        timing.drag_cache_peak = timing.drag_cache_peak.max(ui.drag_cache_bytes());
+        let dmg = composed.union(cursor_damage);
         let (cx, cy) = (cursor.x0, cursor.y0);
         let r = disp.present(&surf.px, dmg, &mut |buf, pitch| {
             draw::paint_cursor(buf, pitch, sw, sh, cx, cy)
@@ -344,12 +362,14 @@ fn main() {
         if let Err(e) = r {
             marker(&format!("present-failed {e}"));
         }
+        let end = Instant::now();
+        timing.present_us += end.duration_since(after_compose).as_micros() as u64;
         ui.damage = Rect::default();
         *frames += 1;
         if timing.frame_us.len() < 200_000 {
             timing
                 .frame_us
-                .push(t0.elapsed().as_micros().min(u32::MAX as u128) as u32);
+                .push(end.duration_since(t0).as_micros().min(u32::MAX as u128) as u32);
         }
     };
 
@@ -361,6 +381,7 @@ fn main() {
         &mut fonts,
         &mut mats,
         &cursor,
+        Rect::default(),
         &mut frames,
         &mut timing,
     );
@@ -394,10 +415,11 @@ fn main() {
     let mut last_pulse_poke = Instant::now() - Duration::from_secs(5);
     let mut shutting_down = false;
 
+    let mut evs = Vec::new();
+    let mut fds = input.fds();
+    let n_in = fds.len();
+    fds.push(wake_r);
     loop {
-        let mut fds = input.fds();
-        let n_in = fds.len();
-        fds.push(wake_r);
         let mut timeout = if ui.has_diag() { 1000 } else { -1 };
         if let (false, Some(n)) = (metrics_done, metrics_after) {
             let left = (n * 1000).saturating_sub(ready_at.elapsed().as_millis() as u64) as i32;
@@ -405,7 +427,6 @@ fn main() {
         }
         let ready = sys::poll(&fds, timeout);
         wakeups += 1;
-        let mut evs = Vec::new();
         for &i in &ready {
             if i < n_in {
                 input.read(i, &mut evs);
@@ -416,18 +437,19 @@ fn main() {
             }
         }
         let mut action = ui::Action::None;
-        for ev in evs {
-            let before = ui.pointer;
+        for ev in evs.drain(..) {
             let a = ui.handle(ev);
-            if ui.pointer != before {
-                let old = cursor;
-                cursor = Rect::new(ui.pointer.0, ui.pointer.1, draw::CURSOR_W, draw::CURSOR_H);
-                ui.damage = ui.damage.union(old.union(cursor).clip(w, h));
-            }
             if a != ui::Action::None {
                 action = a;
             }
         }
+        let next_cursor = Rect::new(ui.pointer.0, ui.pointer.1, draw::CURSOR_W, draw::CURSOR_H);
+        let cursor_damage = if next_cursor == cursor {
+            Rect::default()
+        } else {
+            cursor.union(next_cursor).clip(w, h)
+        };
+        cursor = next_cursor;
         if ui.blur_toggle_requested {
             ui.blur_toggle_requested = false;
             mats.policy.enabled = !mats.policy.enabled;
@@ -450,7 +472,7 @@ fn main() {
         for e in ui.events.drain(..) {
             marker(&format!("event {e}"));
         }
-        let had_damage = !ui.damage.is_empty();
+        let had_damage = !ui.damage.is_empty() || !cursor_damage.is_empty();
         let in_ts = input.take_ts();
         present_now(
             &mut ui,
@@ -459,6 +481,7 @@ fn main() {
             &mut fonts,
             &mut mats,
             &cursor,
+            cursor_damage,
             &mut frames,
             &mut timing,
         );
@@ -473,13 +496,22 @@ fn main() {
         if !metrics_done && ready_at.elapsed().as_secs() >= metrics_after.unwrap_or(0) {
             metrics_done = true;
             marker(&format!(
-                "metrics idle_after={}s wakeups={wakeups} blur={} blur_hits={} blur_misses={} blur_fallbacks={} {} {}",
+                "metrics idle_after={}s wakeups={wakeups} blur={} blur_hits={} blur_misses={} blur_fallbacks={} blur_cache_bytes={} blur_scratch_bytes={} wallpaper_cache_bytes={} blur_buffer_allocations={} sampled_pixels={} filtered_texels={} glyph_hits={} glyph_misses={} glyph_cache_bytes={} {} {}",
                 metrics_after.unwrap_or(0),
                 mats.policy.enabled,
                 mats.blur_hits,
                 mats.blur_misses,
                 mats.blur_fallbacks,
-                self_metrics(),
+                mats.cache_bytes(),
+                mats.scratch_bytes(),
+                surf.wallpaper_cache_bytes(),
+                mats.buffer_allocations,
+                mats.sampled_pixels,
+                mats.filtered_texels,
+                fonts.glyph_hits,
+                fonts.glyph_misses,
+                fonts.glyph_cache_bytes(),
+                self_metrics(guest_cpu()),
                 timing.summary()
             ));
         }
@@ -487,7 +519,7 @@ fn main() {
             ui.stats_requested = false;
             let (cpu_busy, cpu_total) = guest_cpu();
             let line = format!(
-                "{} guest_cpu_busy={cpu_busy} guest_cpu_total={cpu_total} wakeups={wakeups} page_flips={} bytes_copied={} full_frame_bytes={} blur={} blur_hits={} blur_misses={} blur_fallbacks={} last_blur_us={}",
+                "{} guest_cpu_busy={cpu_busy} guest_cpu_total={cpu_total} wakeups={wakeups} page_flips={} bytes_copied={} full_frame_bytes={} blur={} blur_hits={} blur_misses={} blur_fallbacks={} last_blur_us={} compose_us={} present_us={} composed_pixels={} drag_cache_peak_bytes={} blur_cache_bytes={} blur_scratch_bytes={} wallpaper_cache_bytes={} blur_buffer_allocations={} sampled_pixels={} filtered_texels={} glyph_hits={} glyph_misses={} glyph_cache_bytes={} {}",
                 timing.summary(),
                 disp.flips,
                 disp.bytes_copied,
@@ -496,10 +528,26 @@ fn main() {
                 mats.blur_hits,
                 mats.blur_misses,
                 mats.blur_fallbacks,
-                mats.last_blur_us
+                mats.last_blur_us,
+                timing.compose_us,
+                timing.present_us,
+                timing.composed_pixels,
+                timing.drag_cache_peak,
+                mats.cache_bytes(),
+                mats.scratch_bytes(),
+                surf.wallpaper_cache_bytes(),
+                mats.buffer_allocations,
+                mats.sampled_pixels,
+                mats.filtered_texels,
+                fonts.glyph_hits,
+                fonts.glyph_misses,
+                fonts.glyph_cache_bytes(),
+                self_metrics((cpu_busy, cpu_total))
             );
             marker(&format!("stats {line}"));
-            ui.note(format!("stats: {line}"));
+            if let Some((original, _)) = line.split_once(" compose_us=") {
+                ui.note(format!("stats: {original}"));
+            }
             timing = Timing::default();
         }
         if had_damage {

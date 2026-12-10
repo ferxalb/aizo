@@ -34,13 +34,13 @@ Predominantly monochromatic with blue reserved for selection, focus, and primary
 
 ## 4. Materials & Optional Backdrop Blur (`material.rs`)
 
-- `Material::Opaque(Color)` — default for application content.
-- `Material::Translucent { tint, alpha }` — lightweight alpha tint.
-- `Material::BackdropBlur { tint, alpha, radius }` — selective chrome/popover blur:
-  - 2× downsampled 2-pass separable integer running-sum box blur.
-  - Reusable scratch buffers (`MaterialEngine`) and bounded 8-entry cache keyed by `(Rect, radius, content_gen)`.
-  - Graceful fallback to `Translucent` when `BlurPolicy::enabled == false` (`aizo.blur=0`) or region area exceeds `max_area_px`.
-  - Strictly event-driven: zero timers or background animation loops.
+- `MaterialDepth::{Solid, Thin, Regular, Thick}` selects a semantic material. Solid is opaque. Thin and Regular use two running-sum box passes per axis. Thick uses three.
+- Backdrop blur uses area reduction at 2× or 4× followed by fixed-point bilinear reconstruction. Tint and antialiased coverage are applied before foreground text and icons are drawn.
+- `MaterialEngine` compares reduced source pixels within the filter support. The cache holds up to eight entries and 512 KiB of pixel payloads. Filter scratch and sibling backdrop capture each have a separate 512 KiB budget.
+- The shell expands damage to cover the filter support and rebuilds that region before sampling. Overlapping Gallery cards and desktop chrome use fresh shared captures. Screen and layer edges extend the last source texel.
+- Blur falls back to tint when disabled with `aizo.blur=0` or when the workload exceeds policy limits. The material engine admits work against its budget and aborts late filtering at checkpoints. Rendering remains event-driven.
+
+[Composition ADR](adr/0015-backdrop-composition.md) · [M004 report](m004-composition-report.md)
 
 ## 5. Previews & Testing
 

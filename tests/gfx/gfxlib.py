@@ -26,6 +26,8 @@ class Guest:
         self.proc = subprocess.Popen(self.cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
         for _ in range(100):
             if os.path.exists(self.qmp_path): break
+            if self.proc.poll() is not None:
+                raise RuntimeError(self.proc.stderr.read().decode(errors="replace").strip())
             time.sleep(0.05)
         self.sock = socket.socket(socket.AF_UNIX); self.sock.settimeout(30); self.sock.connect(self.qmp_path)
         self.f = self.sock.makefile("rw"); self.f.readline()
@@ -86,6 +88,8 @@ class Guest:
         if self.f:
             try: self.f.close(); self.sock.close()
             except OSError: pass
+        if self.proc and self.proc.stderr:
+            self.proc.stderr.close()
 
 def read_ppm(path):
     with open(path, "rb") as f: data = f.read()

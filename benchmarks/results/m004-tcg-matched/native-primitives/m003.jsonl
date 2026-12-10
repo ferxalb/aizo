@@ -1,0 +1,5 @@
+{"primitive":"wallpaper","iterations":2000,"elapsed_ns":31124075}
+{"primitive":"rounded_fill","iterations":2000,"elapsed_ns":90250136}
+{"primitive":"window_shadow","iterations":2000,"elapsed_ns":356200636}
+{"primitive":"alpha_fill","iterations":2000,"elapsed_ns":141166241}
+{"primitive":"glyph_run","iterations":2000,"elapsed_ns":11371917}

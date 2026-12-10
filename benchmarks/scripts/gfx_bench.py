@@ -6,8 +6,9 @@ Raw measurements go to benchmarks/results/<stamp>-gfx/<config>.jsonl (one JSON o
 
 Host-side numbers (QEMU process CPU seconds, RSS/HWM) come from /proc/<qemu pid>; guest-side numbers come from the guest's own
 markers (aizo-shell `metrics`/`stats`, Pulse). Host and guest memory are reported separately and never summed.
-Env: AIZO_GFX_RUNS (default 5)  AIZO_GFX_SUITE (comma list of: res,pulse,present,mem; default all)  AIZO_GFX_IDLE (s, default 8)
-     AIZO_GFX_PHASE (s per active phase, default 6)"""
+Env: AIZO_GFX_RUNS (default 5)  AIZO_GFX_SUITE (comma list of: res,blur,pulse,present,mem; default res,pulse,present,mem)  AIZO_GFX_IDLE (s, default 8)
+     AIZO_GFX_PHASE (s per active phase, default 6)
+     AIZO_GFX_ARTIFACT_DIR (default: artifacts)  AIZO_GFX_OUTPUT (default: timestamped results directory)"""
 import datetime, hashlib, json, os, platform, re, sys, time
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "../../tests/gfx"))
 from gfxlib import *
@@ -15,9 +16,11 @@ from gfxlib import *
 RUNS = int(os.environ.get("AIZO_GFX_RUNS", "5")); IDLE = int(os.environ.get("AIZO_GFX_IDLE", "8")); PH = int(os.environ.get("AIZO_GFX_PHASE", "6"))
 SUITE = os.environ.get("AIZO_GFX_SUITE", "res,pulse,present,mem").split(",")
 STAMP = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-OUT = os.path.join(ROOT, "benchmarks/results", STAMP + "-gfx")
+OUT = os.path.abspath(os.environ.get("AIZO_GFX_OUTPUT", os.path.join(ROOT, "benchmarks/results", STAMP + "-gfx")))
+ART = os.path.abspath(os.environ.get("AIZO_GFX_ARTIFACT_DIR", os.path.join(ROOT, "artifacts")))
 HZ = os.sysconf("SC_CLK_TCK")
-RES = ["640x480", "1024x768", "1280x800", "1600x900", "1920x1080"]
+RES = os.environ.get("AIZO_GFX_RESOLUTIONS", "640x480,1024x768,1280x800,1600x900,1920x1080").split(",")
+IDLE_ONLY = os.environ.get("AIZO_GFX_IDLE_ONLY") == "1"
 
 def proc_cpu_s(pid):
     f = open(f"/proc/{pid}/stat").read(); r = f[f.rfind(")") + 2:].split()
@@ -35,7 +38,7 @@ def stats(g, n_before):
     g.key("f12")
     t = time.time()
     while time.time() - t < 20:
-        ms = re.findall(r"AIZO-SHELL stats ([^\r\n]*wakeups=\d+[^\r\n]*full_frame_bytes=\d+)", g.text())
+        ms = re.findall(r"AIZO-SHELL stats ([^\r\n]*wakeups=\d+[^\r\n]*full_frame_bytes=\d+[^\r\n]*)\r?\n", g.text())
         if len(ms) > n_before: return kv(ms[-1]), len(ms)
         time.sleep(0.1)
     return {}, n_before
@@ -68,10 +71,12 @@ def one_run(cfg, run, kind):
     if cfg.get("blur") is not None:
         extra = (extra + f" aizo.blur={1 if cfg['blur'] else 0}").strip()
     g = Guest(res=(w, h), mem=cfg.get("mem", 256), smp=cfg.get("smp", 1), tag=f"bench-{cfg['name']}-{kind}-{run}", services=services,
-              extra_cmdline=extra, present=cfg.get("present"), logdir=os.path.join(OUT, "serial")).start()
+              extra_cmdline=extra, present=cfg.get("present"), logdir=os.path.join(OUT, "serial"),
+              kernel=os.path.join(ART, "bzImage-min"), initrd=os.path.join(ART, "initramfs-gfx.cpio.zst"))
     r = {"config": cfg["name"], "kind": kind, "run": run, "accel": ACCEL, "res": cfg["res"], "mem_mib": cfg.get("mem", 256),
          "pulse": cfg.get("pulse", True), "present": cfg.get("present") or "flip", "blur": cfg.get("blur", True), "ok": False}
     try:
+        g.start()
         m = g.wait_for(r"AIZO-SHELL ready[^\r\n]*modes=\d+", 180)
         if not m: r["error"] = "not ready"; return r
         ready = kv(m[0]); t_ready = time.time(); pid = g.proc.pid
@@ -79,7 +84,7 @@ def one_run(cfg, run, kind):
         r["ready_guest_cpu"] = [ready.get("guest_cpu_busy"), ready.get("guest_cpu_total")]
         if kind == "idle":
             c0 = proc_cpu_s(pid)
-            mm = g.wait_for(r"AIZO-SHELL metrics [^\r\n]*latency_us_max=\d+", IDLE + 90)
+            mm = g.wait_for(r"AIZO-SHELL metrics [^\r\n]*latency_us_max=\d+[^\r\n]*\r?\n", IDLE + 90)
             c1 = proc_cpu_s(pid); wall = time.time() - t_ready
             gst = kv(mm[0]) if mm else {}
             dt = gst.get("guest_cpu_total", 0) - (ready.get("guest_cpu_total") or 0)
@@ -89,7 +94,10 @@ def one_run(cfg, run, kind):
             r["ok"] = bool(mm); return r
         # ---- time to interactive: first pointer click the guest acts on
         g.click(36, 14); ok = g.wait_for(r"AIZO-SHELL event launcher open", 30)
-        r["interactive_host_wall_s"] = round(time.time() - g.t0, 3) if ok else None
+        if not ok:
+            r["error"] = "launcher input not observed"
+            return r
+        r["interactive_host_wall_s"] = round(time.time() - g.t0, 3)
         g.click(w - 10, h - 10)   # close the launcher by clicking the wallpaper
         # ---- Console window, then the active phases
         g.click(36, 14); g.wait_for(r"launcher open", 20); g.click(80, 103); g.wait_for(r"window-open Console", 20); time.sleep(1.0)
@@ -105,38 +113,49 @@ def one_run(cfg, run, kind):
         r["file_browse"], n, prev = phase(g, "file_browse", PH, files, n, prev)
         r["render_workload"], n, prev = phase(g, "render_workload", PH, lambda: drag(g, 240, 100, 200, 140, 40 * PH // 6 * 4, 0.04), n, prev)
         r["host_mem_end_kb"] = proc_mem(pid)
-        r["ok"] = True
+        r["ok"] = all(r[phase]["guest"] for phase in ("window_move", "terminal", "file_browse", "render_workload"))
+        if not r["ok"]:
+            r["error"] = "missing phase stats"
+    except (OSError, RuntimeError) as error:
+        r["error"] = str(error)
     finally:
         txt = g.text(); r["panic_markers"] = [b for b in ("Kernel panic", "Oops:", "BUG:") if b in txt]
+        if r["panic_markers"]:
+            r["ok"] = False
+            r["error"] = f"kernel markers: {r['panic_markers']}"
         g.kill()
     return r
 
 def configs():
     c = []
     if "res" in SUITE: c += [{"name": f"res-{x}", "res": x} for x in RES]
-    if "blur" in SUITE:
-        c += [
-            {"name": "blur-on-1024x768", "res": "1024x768", "blur": True},
-            {"name": "blur-off-1024x768", "res": "1024x768", "blur": False},
-        ]
+    for label, enabled in (("blur-on", True), ("blur-off", False)):
+        if "blur" in SUITE or label in SUITE:
+            c.append({"name": f"{label}-1024x768", "res": "1024x768", "blur": enabled})
     if "pulse" in SUITE: c += [{"name": "pulse-off-1280x800", "res": "1280x800", "pulse": False}]
     if "present" in SUITE: c += [{"name": "present-dirty-1280x800", "res": "1280x800", "present": "dirty"}]
     if "mem" in SUITE: c += [{"name": f"mem-{m}M-1024x768", "res": "1024x768", "mem": m, "idle_only": True} for m in (128, 512)]
     return c
 
 if __name__ == "__main__":
-    os.makedirs(OUT, exist_ok=True)
+    os.makedirs(OUT)
+    if not configs() or RUNS <= 0:
+        sys.exit("select a graphics benchmark suite and a positive run count")
+    failed = False
     meta = {"stamp": STAMP, "accel": ACCEL, "runs_per_config": RUNS, "preliminary": RUNS < 30, "host": platform.platform(), "cpu_count": os.cpu_count(),
             "qemu": os.popen("qemu-system-x86_64 --version | head -1").read().strip(), "idle_s": IDLE, "phase_s": PH,
-            "artifacts": {p: hashlib.sha256(open(os.path.join(ROOT, p), "rb").read()).hexdigest() for p in ("artifacts/bzImage-min", "artifacts/initramfs-gfx.cpio.zst")},
-            "sizes": {p: os.path.getsize(os.path.join(ROOT, p)) for p in ("artifacts/bzImage-min", "artifacts/initramfs-min.cpio.zst", "artifacts/initramfs-gfx-overlay.cpio.zst", "artifacts/initramfs-gfx.cpio.zst")},
-            "loadavg_start": os.getloadavg()}
+            "artifacts": {p: hashlib.sha256(open(os.path.join(ART, p), "rb").read()).hexdigest() for p in ("bzImage-min", "initramfs-min.cpio.zst", "initramfs-gfx-overlay.cpio.zst", "initramfs-gfx.cpio.zst")},
+            "sizes": {p: os.path.getsize(os.path.join(ART, p)) for p in ("bzImage-min", "initramfs-min.cpio.zst", "initramfs-gfx-overlay.cpio.zst", "initramfs-gfx.cpio.zst")},
+            "cpu_quota": open("/sys/fs/cgroup/cpu.max").read().strip() if os.path.isfile("/sys/fs/cgroup/cpu.max") else None,
+            "guest_vcpus": 1, "loadavg_start": os.getloadavg()}
     json.dump(meta, open(os.path.join(OUT, "meta.json"), "w"), indent=1)
     for cfg in configs():
         with open(os.path.join(OUT, cfg["name"] + ".jsonl"), "w") as f:
             for run in range(RUNS):
                 for kind in ("idle", "active"):
-                    if kind == "active" and cfg.get("idle_only"): continue
+                    if kind == "active" and (IDLE_ONLY or cfg.get("idle_only")): continue
                     r = one_run(cfg, run, kind); f.write(json.dumps(r) + "\n"); f.flush()
+                    failed |= not r["ok"]
                     print(cfg["name"], kind, run, "ok" if r["ok"] else "FAILED " + str(r.get("error")), flush=True)
     print("results:", OUT)
+    sys.exit(int(failed))
