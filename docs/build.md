@@ -41,12 +41,8 @@ The product is a macOS application bundle; developers no longer need Homebrew QE
 | Where | Command | Result |
 | --- | --- | --- |
 | Linux | `make fetch kernel guest-rust rootfs initramfs initramfs-gfx guest-manifest` | `artifacts/bzImage-min`, `artifacts/initramfs-gfx.cpio.zst`, `artifacts/GUEST.sha256` (copy all three to the Mac) |
-| Intel Mac | `make app-qemu` | pinned QEMU + static deps built from source → `build/macos/qemu-stage` (needs Xcode CLT, python3, network for the first run only) |
-| Intel Mac | `make app` | `build/macos/AiZO.app` (Rust host release build, guest artifacts checked against `GUEST.sha256`, signed, manifest sealed) |
-| Intel Mac | `make app-verify` | static checks: arch, minimum OS, system-only dependencies, signatures, entitlements, payload manifest |
-| Intel Mac | `make app-smoke` (`SMOKE_ARGS=--compat-tcg` for emulation) | boots the real guest from the bundle headlessly, JSON report → `benchmarks/results/m005-app-smoke.jsonl` |
-| Intel Mac | `make app-dmg` | `build/macos/AiZO-<version>.dmg` |
-| Intel Mac | `make app-notarize` | notarize + staple (needs `AIZO_NOTARY_PROFILE` or `AIZO_APPLE_ID/AIZO_TEAM_ID/AIZO_APP_PASSWORD`; exits 3 without them) |
+| Intel Mac | `make macos` | one command: builds pinned QEMU + static deps on first run (`build/macos/qemu-stage`), assembles and signs `build/macos/AiZO.app`, verifies it (arch, min OS, system-only deps, signatures, entitlements, manifest), builds `build/macos/AiZO-<version>.dmg` and opens the app. `MACOS_SMOKE=1` adds the headless bundle smoke (`SMOKE_ARGS=--compat-tcg` forces TCG); `MACOS_OPEN=0` skips launching |
+| Intel Mac | `make macos-notarize` | notarize + staple (needs `AIZO_SIGN_IDENTITY` and `AIZO_NOTARY_PROFILE` or `AIZO_APPLE_ID/AIZO_TEAM_ID/AIZO_APP_PASSWORD`; exits 3 without them) |
 
 `AIZO_SIGN_IDENTITY="Developer ID Application: …"` switches from the ad-hoc development signature to a distributable one
 (hardened runtime, timestamp). `make test-app` runs the integrity tests anywhere and the bundle tests when `build/macos/AiZO.app`

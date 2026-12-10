@@ -56,6 +56,20 @@ pub fn explain(e: &VmError) -> String {
     }
 }
 
+/// True when the accelerated start failed because HVF itself is unusable: either detected up front, or QEMU aborted
+/// in its HVF accelerator (e.g. `hv_vm_create` returning HV_ERROR although `kern.hv_support` reports 1).
+pub fn hvf_failed(e: &VmError) -> bool {
+    match e {
+        VmError::Accel(_) => true,
+        VmError::Exited { serial_tail, .. } => {
+            serial_tail.contains("accel/hvf")
+                || serial_tail.contains("HV_ERROR")
+                || serial_tail.contains("Could not access HVF")
+        }
+        _ => false,
+    }
+}
+
 pub fn run(bundle: &Bundle, dirs: &StateDirs, force_compat: bool) -> ExitCode {
     sys::install_term_handlers();
     launch::sweep_stale_runs(&dirs.runs);
@@ -86,9 +100,14 @@ pub fn run(bundle: &Bundle, dirs: &StateDirs, force_compat: bool) -> ExitCode {
         );
         match Session::start(&cfg, &host) {
             Ok(s) => return supervise(s, dirs, mode),
-            Err(VmError::Accel(e)) if mode == Mode::Accelerated => {
+            Err(e) if mode == Mode::Accelerated && hvf_failed(&e) => {
+                let why = match &e {
+                    VmError::Accel(a) => a.to_string(),
+                    _ => "Hypervisor.framework refused to create a virtual machine on this Mac"
+                        .into(),
+                };
                 let msg = format!(
-                    "{e}\n\nAiZO normally runs with hardware virtualization. You can instead start Compatibility Mode, which uses software emulation and is much slower."
+                    "{why}\n\nAiZO normally runs with hardware virtualization. You can instead start Compatibility Mode, which uses software emulation and is much slower."
                 );
                 log(dirs, &format!("accelerator unavailable: {e}"));
                 if sys::alert(
@@ -156,5 +175,23 @@ fn supervise(mut s: Session, dirs: &StateDirs, mode: Mode) -> ExitCode {
             log(dirs, "AiZO closed normally");
             ExitCode::SUCCESS
         }
+    }
+}
+
+#[cfg(test)]
+mod hvf_tests {
+    use super::*;
+    #[test]
+    fn qemu_hvf_abort_offers_compat_mode() {
+        let e = VmError::Exited {
+            status: "signal: 6 (SIGABRT)".into(),
+            serial_tail: "[qemu stderr] qemu-system-x86_64: Error: ret = HV_ERROR (0xfae94001, at ../src/qemu-11.1.4/accel/hvf/hvf-all.c:221)".into(),
+        };
+        assert!(hvf_failed(&e));
+        let other = VmError::Exited {
+            status: "exit status: 1".into(),
+            serial_tail: "kernel panic".into(),
+        };
+        assert!(!hvf_failed(&other));
     }
 }

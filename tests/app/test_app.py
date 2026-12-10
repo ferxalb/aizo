@@ -1,7 +1,7 @@
 """AiZO.app host tests (stdlib only).
 
 * Manifest/integrity tests run anywhere the Rust host binary can be built (synthetic Contents tree).
-* Bundle tests run only on macOS when `make app` produced build/macos/AiZO.app; they are SKIPPED (not passed) otherwise.
+* Bundle tests run only on macOS when `make macos` produced build/macos/AiZO.app; they are SKIPPED (not passed) otherwise.
 """
 import json, os, platform, shutil, subprocess, sys, tempfile, unittest
 
@@ -75,7 +75,7 @@ class ManifestIntegrity(unittest.TestCase):
 
 
 @unittest.skipUnless(platform.system() == "Darwin" and os.path.isdir(APP),
-                     "needs macOS and a built build/macos/AiZO.app (make app)")
+                     "needs macOS and a built build/macos/AiZO.app (make macos)")
 class AssembledBundle(unittest.TestCase):
     def test_static_verification(self):
         r = subprocess.run([os.path.join(ROOT, "scripts/app-verify.sh"), APP], capture_output=True, text=True)

@@ -26,30 +26,20 @@
 
 ## 3. Remaining steps in the target environment
 
-1. Build QEMU & static dependencies:
+1. Build, verify, package and launch with one command (add `MACOS_SMOKE=1` for the headless HVF smoke):
 
    ```sh
-   make app-qemu
-   ```
-
-   *(If `build/macos/deps` has partial state from the interrupted run, `rm -rf build/macos` for a clean build.)*
-2. Assemble, verify, smoke-test (HVF), and package DMG:
-
-   ```sh
-   make app
-   make app-verify
-   make app-smoke
-   make app-dmg
+   make macos
    make test-app
    ```
 
-3. Interactive check on the Intel Mac:
+2. Interactive check on the Intel Mac:
    - Open `build/macos/AiZO.app` (or install from `build/macos/AiZO-0.1.0.dmg`), verify the graphical desktop renders, keyboard/pointer input works, and closing/quitting leaves no `qemu-system-x86_64` or `AiZO` processes behind.
-4. Optional distribution signing & notarization (requires Apple Developer ID & notary credentials):
+3. Optional distribution signing & notarization (requires Apple Developer ID & notary credentials):
 
    ```sh
    export AIZO_SIGN_IDENTITY="Developer ID Application: ..."
-   make app app-verify app-dmg app-notarize
+   make macos macos-notarize
    ```
 
-5. Update this report and `HISTORY_TRACKER.md` with the measured HVF boot/desktop/resource numbers from `benchmarks/results/m005-app-smoke.jsonl`.
+4. Update this report and `HISTORY_TRACKER.md` with the measured HVF boot/desktop/resource numbers from `benchmarks/results/m005-app-smoke.jsonl`.

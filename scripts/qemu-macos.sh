@@ -64,8 +64,12 @@ unpack "libffi-${LIBFFI_VERSION}.tar.gz" "libffi-${LIBFFI_VERSION}"
 # inside the QEMU tarball (offline, covered by the QEMU sha256 pin).
 if [ ! -x "$VENV/bin/ninja" ]; then
     python3 -m venv "$VENV"
-    "$VENV/bin/pip" install --quiet "ninja==$BUILDTOOL_NINJA" "pkgconf==$BUILDTOOL_PKGCONF"
+    "$VENV/bin/pip" install --quiet "ninja==$BUILDTOOL_NINJA" "pkgconf==$BUILDTOOL_PKGCONF" "tomli==$BUILDTOOL_TOMLI"
 fi
+"$VENV/bin/python3" -c "import tomllib" 2>/dev/null || "$VENV/bin/python3" -c "import tomli" 2>/dev/null \
+    || "$VENV/bin/pip" install --quiet "tomli==$BUILDTOOL_TOMLI"
+"$VENV/bin/python3" -c "import wheel, setuptools" 2>/dev/null \
+    || "$VENV/bin/pip" install --quiet "setuptools==$BUILDTOOL_SETUPTOOLS" "wheel==$BUILDTOOL_WHEEL"
 # The wheel's console script is a python shim that chatters on stdout; link the real binary instead.
 PKGCONF_BIN="$(find "$VENV" -path '*pkgconf/.bin/pkgconf' -type f | head -1)"
 [ -x "$PKGCONF_BIN" ] || { echo "pkgconf binary not found in $VENV" >&2; exit 1; }

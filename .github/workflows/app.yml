@@ -80,23 +80,15 @@ jobs:
           security import "$RUNNER_TEMP/cert.p12" -k "$KC" -P "$P12_PASSWORD" -T /usr/bin/codesign
           security set-key-partition-list -S apple-tool:,apple: -s -k "$PW" "$KC"
           security list-keychains -d user -s "$KC" login.keychain
-      - name: Build QEMU from pinned source
-        run: make app-qemu
-      - name: Assemble AiZO.app
-        run: make app
-      - name: Verify bundle (dependency closure, signatures, manifest)
-        run: make app-verify
-      - name: Smoke (TCG compatibility mode; no HVF on hosted runners)
-        run: make app-smoke SMOKE_ARGS=--compat-tcg
-      - name: DMG
-        run: make app-dmg
+      - name: Build QEMU + AiZO.app, verify, TCG smoke (no HVF on hosted runners), DMG
+        run: make macos MACOS_OPEN=0 MACOS_SMOKE=1 SMOKE_ARGS=--compat-tcg
       - name: Notarize (only when credentials are configured)
         if: ${{ env.AIZO_SIGN_IDENTITY != '' }}
         env:
           AIZO_APPLE_ID: ${{ secrets.NOTARY_APPLE_ID }}
           AIZO_TEAM_ID: ${{ secrets.NOTARY_TEAM_ID }}
           AIZO_APP_PASSWORD: ${{ secrets.NOTARY_APP_PASSWORD }}
-        run: make app-notarize
+        run: make macos-notarize
       - uses: actions/upload-artifact@v4
         with:
           name: AiZO-dmg

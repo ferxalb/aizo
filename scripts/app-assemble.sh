@@ -9,7 +9,7 @@ set -euo pipefail
 M="$BUILD/macos"; STAGE="$M/qemu-stage"; APP="$M/AiZO.app"; C="$APP/Contents"; PK="$ROOT/packaging/macos"
 export MACOSX_DEPLOYMENT_TARGET="$MACOS_MIN_VERSION"
 
-[ -x "$STAGE/bin/qemu-system-x86_64" ] || { echo "missing $STAGE: run 'make app-qemu' first" >&2; exit 2; }
+[ -x "$STAGE/bin/qemu-system-x86_64" ] || { echo "missing $STAGE: run 'make macos'" >&2; exit 2; }
 [ -f "$ART/GUEST.sha256" ] || { echo "missing artifacts/GUEST.sha256: run 'make guest-manifest' (after building the guest on Linux)" >&2; exit 2; }
 ( cd "$ART" && shasum -a 256 -c GUEST.sha256 ) || { echo "guest artifacts do not match GUEST.sha256" >&2; exit 1; }
 

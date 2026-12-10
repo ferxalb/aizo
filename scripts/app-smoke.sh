@@ -10,7 +10,7 @@ BIN="$APP/Contents/MacOS/AiZO"
 [ -x "$BIN" ] || { echo "missing $BIN" >&2; exit 2; }
 T="$(mktemp -d /tmp/aizo-smoke.XXXXXX)"
 before="$(pgrep -f 'AiZO Display.app' | sort | tr '\n' ' ')"
-AIZO_STATE_DIR="$T" "$BIN" --smoke "${EXTRA[@]}" > "$T/report.json"; rc=$?
+AIZO_STATE_DIR="$T" "$BIN" --smoke ${EXTRA[@]+"${EXTRA[@]}"} > "$T/report.json"; rc=$?
 cat "$T/report.json"
 after="$(pgrep -f 'AiZO Display.app' | sort | tr '\n' ' ')"
 if [ "$before" != "$after" ]; then echo "FAIL: leftover AiZO Display processes: before='$before' after='$after'" >&2; rc=1; fi

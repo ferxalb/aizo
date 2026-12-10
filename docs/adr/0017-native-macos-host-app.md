@@ -58,7 +58,7 @@ accelerator resolution (no silent TCG fallback), the readiness protocol over vir
 * Two QEMU limitations are accepted for now: no network (slirp not built; guests have no NIC by default anyway), and a
   QEMU-branded window title.
 * Hosted macOS CI runners cannot run HVF; CI proves assembly, dependency closure, signing and the TCG smoke only.
-  HVF acceptance is a hardware check (`make app-smoke` on an Intel Mac).
+  HVF acceptance is a hardware check (`make macos MACOS_SMOKE=1` on an Intel Mac).
 * Intel-only: the bundle is x86_64 because the guest is x86_64 and HVF accelerates only same-architecture guests.
   Apple Silicon would run it under TCG only and is out of scope. Windows follows the same shape with WHPX
   (`Accel::Whpx` already exists in the runtime).

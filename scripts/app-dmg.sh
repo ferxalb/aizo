@@ -5,7 +5,7 @@ set -euo pipefail
 [ "$(uname -s)" = Darwin ] || { echo "app-dmg.sh must run on macOS" >&2; exit 2; }
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 APP="${1:-$ROOT/build/macos/AiZO.app}"
-[ -d "$APP" ] || { echo "missing $APP: run 'make app' first" >&2; exit 2; }
+[ -d "$APP" ] || { echo "missing $APP: run 'make macos'" >&2; exit 2; }
 VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Contents/Info.plist")"
 OUT="${2:-$ROOT/build/macos/AiZO-$VERSION.dmg}"
 R="$ROOT/build/macos/dmg-root"
