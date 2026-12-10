@@ -273,6 +273,15 @@ impl Opacity {
     pub const CHROME_BLUR_TINT_LIGHT: u8 = 196;
     pub const MATERIAL_CARD_TRANSLUCENT: u8 = 190;
     pub const MATERIAL_CARD_BLUR_TINT: u8 = 160;
+    /// Tint opacity of the semantic backdrop materials, by depth and
+    /// appearance. Each step changes the mean by more than a just-noticeable
+    /// difference over the Gallery backdrop (see `material_contrast`).
+    pub const MATERIAL_THIN_DARK: u8 = 100;
+    pub const MATERIAL_THIN_LIGHT: u8 = 120;
+    pub const MATERIAL_REGULAR_DARK: u8 = 160;
+    pub const MATERIAL_REGULAR_LIGHT: u8 = 176;
+    pub const MATERIAL_THICK_DARK: u8 = 212;
+    pub const MATERIAL_THICK_LIGHT: u8 = 224;
 }
 
 /// Complete theme configuration passed to UI components.

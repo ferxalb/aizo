@@ -2,7 +2,7 @@
 
 use crate::geom::Rect;
 use crate::surface::Surface;
-use crate::tokens::Color;
+use crate::tokens::{Color, Opacity, Theme, ThemeMode};
 use std::time::{Duration, Instant};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -41,6 +41,22 @@ pub enum MaterialDepth {
 }
 
 impl MaterialDepth {
+    /// The semantic material in `theme`: thinner depths admit more of the
+    /// backdrop through a lighter tint and a smaller diffusion radius.
+    pub const fn for_theme(self, theme: &Theme) -> Material {
+        let dark = matches!(theme.mode, ThemeMode::Dark);
+        let alpha = match self {
+            Self::Solid => return Material::Opaque(theme.colors.surface),
+            Self::Thin if dark => Opacity::MATERIAL_THIN_DARK,
+            Self::Thin => Opacity::MATERIAL_THIN_LIGHT,
+            Self::Regular if dark => Opacity::MATERIAL_REGULAR_DARK,
+            Self::Regular => Opacity::MATERIAL_REGULAR_LIGHT,
+            Self::Thick if dark => Opacity::MATERIAL_THICK_DARK,
+            Self::Thick => Opacity::MATERIAL_THICK_LIGHT,
+        };
+        self.tinted(theme.colors.surface, alpha)
+    }
+
     pub const fn tinted(self, tint: Color, alpha: u8) -> Material {
         let radius = match self {
             Self::Solid => return Material::Opaque(tint),
@@ -99,6 +115,8 @@ pub struct MaterialEngine {
     pub buffer_allocations: u64,
     /// Filtered draws reconstructed from 4x-reduced cells.
     pub reduced_4x: u64,
+    /// Cumulative time spent sampling and filtering misses, in microseconds.
+    pub filter_us: u64,
 }
 
 impl MaterialEngine {
@@ -337,6 +355,21 @@ impl MaterialEngine {
 
     fn prepare(&mut self, surf: &Surface, f: Filter, captured: bool) -> Option<usize> {
         let start = Instant::now();
+        let hits = self.blur_hits;
+        let slot = self.lookup_or_filter(surf, f, captured, start);
+        if self.blur_hits == hits {
+            self.filter_us += start.elapsed().as_micros() as u64;
+        }
+        slot
+    }
+
+    fn lookup_or_filter(
+        &mut self,
+        surf: &Surface,
+        f: Filter,
+        captured: bool,
+        start: Instant,
+    ) -> Option<usize> {
         let deadline = start.checked_add(Duration::from_micros(self.policy.budget_us))?;
         let (w, h) = dimensions(f);
         let need = w * h;
@@ -925,6 +958,55 @@ mod tests {
             budget_us: 1_000_000,
             ..BlurPolicy::default()
         })
+    }
+
+    #[test]
+    fn depths_stay_ordered_and_separated_in_both_appearances() {
+        for theme in [Theme::dark(), Theme::light()] {
+            let mut stats = Vec::new();
+            for depth in [
+                MaterialDepth::Thin,
+                MaterialDepth::Regular,
+                MaterialDepth::Thick,
+            ] {
+                let mut surf = Surface::new(160, 80, theme.colors.canvas);
+                for y in 0..80 {
+                    for x in 0..160 {
+                        if (x / 8 + y / 8) % 2 == 0 {
+                            surf.px[y * 160 + x] = theme.colors.text_muted.0;
+                        }
+                    }
+                }
+                let card = Rect::new(20, 10, 120, 60);
+                engine().paint_rounded(&mut surf, card, 8, depth.for_theme(&theme));
+                let luma: Vec<f64> = (30..60)
+                    .flat_map(|y| (40..120).map(move |x| (x, y)))
+                    .map(|(x, y)| {
+                        let p = surf.px[y * 160 + x];
+                        0.2126 * f64::from((p >> 16) & 0xff)
+                            + 0.7152 * f64::from((p >> 8) & 0xff)
+                            + 0.0722 * f64::from(p & 0xff)
+                    })
+                    .collect();
+                let mean = luma.iter().sum::<f64>() / luma.len() as f64;
+                let var = luma.iter().map(|v| (v - mean).powi(2)).sum::<f64>() / luma.len() as f64;
+                stats.push((mean, var.sqrt()));
+            }
+            let tint = f64::from(theme.colors.surface.g());
+            for pair in stats.windows(2) {
+                // Each deeper material moves toward its tint and hides more texture.
+                assert!(
+                    (pair[1].0 - tint).abs() + 4.0 < (pair[0].0 - tint).abs(),
+                    "{:?} {stats:?}",
+                    theme.mode
+                );
+                assert!(pair[1].1 < pair[0].1, "{:?} {stats:?}", theme.mode);
+            }
+        }
+        assert_eq!(
+            MaterialDepth::Solid.for_theme(&Theme::dark()),
+            Material::Opaque(Theme::dark().colors.surface)
+        );
     }
 
     #[test]

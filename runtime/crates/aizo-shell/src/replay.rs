@@ -67,6 +67,7 @@ impl Scanout {
 #[derive(Default)]
 struct Phase {
     compose_us: Vec<u64>,
+    filter_us: Vec<u64>,
     present_us: Vec<u64>,
     pixels: u64,
     bytes: u64,
@@ -91,7 +92,10 @@ impl Phase {
             format!("{{\"mean\":{mean:.1},\"p95\":{p95}}}")
         };
         let per_frame = if std::env::var_os("AIZO_REPLAY_FRAMES").is_some() {
-            format!(",\"compose_list\":{:?}", self.compose_us)
+            format!(
+                ",\"compose_list\":{:?},\"filter_list\":{:?}",
+                self.compose_us, self.filter_us
+            )
         } else {
             String::new()
         };
@@ -139,6 +143,7 @@ impl Rig {
         if self.ui.damage.is_empty() && cursor_damage.is_empty() {
             return;
         }
+        let filter = self.mats.filter_us;
         let t0 = Instant::now();
         let (composed, pixels) = self
             .ui
@@ -158,6 +163,7 @@ impl Rig {
         phase
             .present_us
             .push(t2.duration_since(t1).as_micros() as u64);
+        phase.filter_us.push(self.mats.filter_us - filter);
     }
 
     fn event(&mut self, ev: Ev, phase: &mut Phase) {
@@ -236,6 +242,32 @@ pub fn run(blur: bool, repeats: usize) {
         rig.frame(&mut Phase::default());
         let phase = rig.drag((240, 100), (200, 140), 160);
         println!("{}", phase.json("render_workload", &rig.mats));
+    }
+    // Material-heavy phase: Gallery in front, its material band in view, the
+    // pointer sweeping the band so every card's backdrop changes.
+    rig.ui.open(Kind::Gallery);
+    rig.frame(&mut Phase::default());
+    let gallery = rig.ui.windows.last().map(|win| win.r).unwrap_or_default();
+    let (gx, gy) = (gallery.x0 + 360, gallery.y0 + 240);
+    rig.event(Ev::MoveTo { x: gx, y: gy }, &mut Phase::default());
+    for _ in 0..10 {
+        rig.event(
+            Ev::Rel {
+                dx: 0,
+                dy: 0,
+                wheel: -1,
+            },
+            &mut Phase::default(),
+        );
+    }
+    let mut phase = Phase::default();
+    for i in 0..60 {
+        let x = gallery.x0 + 40 + (i * 11) % (gallery.width() - 80);
+        rig.event(Ev::MoveTo { x, y: gy }, &mut phase);
+    }
+    println!("{}", phase.json("gallery_materials", &rig.mats));
+    if let Some(path) = std::env::var_os("AIZO_REPLAY_PPM") {
+        let _ = std::fs::write(path, rig.surf.to_ppm());
     }
     eprintln!(
         "blur_cache_bytes={} blur_scratch_bytes={} wallpaper_cache_bytes={} drag_cache_bytes={}",
