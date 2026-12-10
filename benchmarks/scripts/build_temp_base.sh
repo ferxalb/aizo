@@ -10,6 +10,9 @@ out="$(realpath -m "$1")"
 bb="$(command -v busybox)"
 file "$bb" | grep -q "statically linked" || { echo "busybox must be statically linked: $bb" >&2; exit 1; }
 gen="$repo/build/kernel-min/usr/gen_init_cpio"
+. "$repo/versions.env"
+skel="$repo/build/src/buildroot-$BUILDROOT_VERSION"
+[[ -f "$skel/package/skeleton-init-sysv/skeleton/etc/fstab" ]] || { echo "missing pinned Buildroot source: make fetch" >&2; exit 1; }
 bin="$repo/runtime/target/x86_64-unknown-linux-musl/release"
 [[ -x "$gen" ]] || { echo "missing $gen: build the min kernel first" >&2; exit 1; }
 for b in aizo-init aizo-guest-agent; do [[ -x "$bin/$b" ]] || { echo "missing $bin/$b" >&2; exit 1; }; done
@@ -23,8 +26,16 @@ list="$stage/list"
   ( cd "$repo/guest/rootfs-overlay" && find . -type f ! -name .keep | LC_ALL=C sort ) | while read -r f; do
     echo "file ${f#.} $repo/guest/rootfs-overlay/${f#./} 0644 0 0"; done
   for d in /bin /sbin /usr /usr/bin /usr/sbin /etc/init.d; do echo "dir $d 0755 0 0"; done
+  # Buildroot's sysv skeleton fstab and account files from the pinned source.
+  echo "file /etc/fstab $skel/package/skeleton-init-sysv/skeleton/etc/fstab 0644 0 0"
+  for f in passwd group shadow hosts; do
+    [[ -f "$skel/system/skeleton/etc/$f" ]] && echo "file /etc/$f $skel/system/skeleton/etc/$f 0644 0 0"
+  done
   echo "file /bin/busybox $bb 0755 0 0"
-  for a in $("$bb" --list | LC_ALL=C sort); do [[ "$a" == busybox ]] || echo "slink /bin/$a busybox 0777 0 0"; done
+  # BusyBox's own install layout (bin/sh, sbin/init, usr/bin/...), as Buildroot installs it.
+  for a in $("$bb" --list-full | LC_ALL=C sort); do
+    [[ "$a" == bin/busybox ]] || echo "slink /$a /bin/busybox 0777 0 0"
+  done
   echo "file /sbin/aizo-init $bin/aizo-init 0755 0 0"
   echo "file /sbin/aizo-guest-agent $bin/aizo-guest-agent 0755 0 0"
 } | awk '!seen[$2]++' > "$list"
