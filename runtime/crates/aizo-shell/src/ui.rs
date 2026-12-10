@@ -180,6 +180,8 @@ pub struct Ui {
     next_id: u32,
     drag: Option<DragMode>,
     drag_content: Option<DragContent>,
+    /// Panel pixels kept across a partial panel repaint (two halo-wide strips).
+    panel_margins: Vec<u32>,
     pub pointer: (i32, i32),
     pub damage: Rect,
     pub keys: u64,
@@ -338,6 +340,7 @@ impl Ui {
             next_id: 1,
             drag: None,
             drag_content: None,
+            panel_margins: Vec::new(),
             pointer: (w / 2, h / 2),
             damage: Rect::new(0, 0, w, h),
             keys: 0,
@@ -1206,28 +1209,77 @@ impl Ui {
         let mut pixels = 0;
         loop {
             let quality = materials.admission_cost();
-            // The panel halo spans the display, but exposing part of the strip
-            // does not widen the damage in the rows below it.
-            if split {
-                self.compose_layers(surf, fonts, materials, panel);
+            // Only panel columns within one filter halo of the damage can
+            // change. Their support is recomposed; the panel pixels of that
+            // support outside those columns are restored afterwards.
+            let local = split.then(|| {
+                let bar = Rect::new(0, 0, self.w, PANEL_H);
+                let screen = Rect::new(0, 0, self.w, self.h);
+                let affected = MaterialEngine::affected(bar, damage, self.panel_material());
+                let support =
+                    MaterialEngine::local_support(bar, affected, self.panel_material(), screen);
+                (affected, support)
+            });
+            if let Some((affected, support)) = local {
+                clip = damage.union(support);
+                self.save_panel_margins(surf, affected, support);
+                self.compose_layers(surf, fonts, materials, support);
                 let below =
-                    Rect::from_edges(damage.x0, damage.y0.max(panel.y1), damage.x1, damage.y1);
+                    Rect::from_edges(damage.x0, damage.y0.max(support.y1), damage.x1, damage.y1);
                 if !below.is_empty() {
                     self.compose_layers(surf, fonts, materials, below);
                 }
-                pixels += panel.area() + below.area();
+                pixels += support.area() + below.area();
             } else {
                 self.compose_layers(surf, fonts, materials, clip);
                 pixels += clip.area();
             }
             surf.clip = clip;
-            self.compose_chrome(surf, fonts, materials);
+            self.compose_chrome(surf, fonts, materials, local);
+            if let Some((affected, support)) = local {
+                self.restore_panel_margins(surf, affected, support);
+            }
             if quality == materials.admission_cost() {
                 return (clip, pixels);
             }
             // Refresh all surfaces after calibration changes their admission.
             clip = surf.bounds();
             split = false;
+        }
+    }
+
+    /// Panel rows of `support` left and right of the repainted columns.
+    fn panel_margins(&self, affected: Rect, support: Rect) -> [Rect; 2] {
+        let rows = Rect::new(0, 0, self.w, PANEL_H).intersect(support);
+        [
+            Rect::from_edges(rows.x0, rows.y0, affected.x0.min(rows.x1), rows.y1),
+            Rect::from_edges(affected.x1.max(rows.x0), rows.y0, rows.x1, rows.y1),
+        ]
+    }
+
+    fn save_panel_margins(&mut self, surf: &Surface, affected: Rect, support: Rect) {
+        self.panel_margins.clear();
+        for margin in self.panel_margins(affected, support) {
+            for y in margin.y0..margin.y1 {
+                let row = (y * surf.w) as usize;
+                let span =
+                    &surf.px[row + margin.x0.max(0) as usize..row + margin.x1.max(0) as usize];
+                self.panel_margins.extend_from_slice(span);
+            }
+        }
+    }
+
+    fn restore_panel_margins(&mut self, surf: &mut Surface, affected: Rect, support: Rect) {
+        let mut saved = self.panel_margins.as_slice();
+        for margin in self.panel_margins(affected, support) {
+            for y in margin.y0..margin.y1 {
+                let row = (y * surf.w) as usize;
+                let span =
+                    &mut surf.px[row + margin.x0.max(0) as usize..row + margin.x1.max(0) as usize];
+                let (head, rest) = saved.split_at(span.len());
+                span.copy_from_slice(head);
+                saved = rest;
+            }
         }
     }
 
@@ -1247,26 +1299,17 @@ impl Ui {
             clip.intersect(body) == clip
                 || clip.intersect(WindowChromeLayout::compute(win.r).content) == clip
         });
+        // Rows of each visible window between its rounded corners are opaque
+        // across its full width, so lower layers are not drawn there.
+        let covers: Vec<Option<Rect>> = self
+            .windows
+            .iter()
+            .map(|win| (!win.minimized).then(|| win.r.inset(Insets::xy(0, Radius::LG))))
+            .collect();
         if opaque.is_none() {
             // 1. Monochromatic Sequoia-inspired desktop wallpaper (clipped to damage)
-            if let Some(front) = self.windows.iter().rfind(|win| !win.minimized) {
-                // The middle band of a rounded window always covers its
-                // backdrop; the corner bands still need their blend source.
-                let body = front.r.inset(Insets::xy(0, Radius::LG)).intersect(clip);
-                if body.is_empty() {
-                    surf.draw_wallpaper(&self.theme);
-                } else {
-                    for exposed in [
-                        Rect::from_edges(clip.x0, clip.y0, clip.x1, body.y0),
-                        Rect::from_edges(clip.x0, body.y1, clip.x1, clip.y1),
-                        Rect::from_edges(clip.x0, body.y0, body.x0, body.y1),
-                        Rect::from_edges(body.x1, body.y0, clip.x1, body.y1),
-                    ] {
-                        surf.with_clip(exposed, |s| s.draw_wallpaper(&self.theme));
-                    }
-                }
-            } else {
-                surf.draw_wallpaper(&self.theme);
+            for exposed in uncovered(clip, covers.iter().flatten()) {
+                surf.with_clip(exposed, |s| s.draw_wallpaper(&self.theme));
             }
 
             // Subtle bottom-right watermark
@@ -1294,70 +1337,87 @@ impl Ui {
 
         // Lower layers are redundant when an opaque body covers the entire
         // composition clip, including any filter support.
-        for w in &mut self.windows[opaque.unwrap_or(0)..] {
+        let first = opaque.unwrap_or(0);
+        for (index, w) in self.windows.iter_mut().enumerate().skip(first) {
             if w.minimized {
                 continue;
             }
-            if !w.r.expand(SHADOW_PAD).overlaps(surf.clip) {
+            if !w.r.expand(SHADOW_PAD).overlaps(clip) {
                 continue;
             }
-            let active = Some(w.id) == focus;
-            let mut ctx = DrawCtx {
-                surf,
-                fonts,
-                materials,
-                theme: &theme,
+            // A Gallery samples its own content for materials, so it is
+            // composed over the whole clip; other windows skip covered rows.
+            let pieces = if w.kind == Kind::Gallery {
+                vec![clip]
+            } else {
+                uncovered(clip, covers[index + 1..].iter().flatten())
             };
-            let chrome = draw_window_frame(
-                &mut ctx,
-                w.r,
-                w.kind.icon(),
-                w.kind.title(),
-                active,
-                pointer,
-            );
-            let prev_clip = ctx.surf.clip;
-            ctx.surf.clip = prev_clip
-                .intersect(chrome.content)
-                .clip(ctx.surf.w, ctx.surf.h);
-            if !ctx.surf.clip.is_empty() {
-                match w.kind {
-                    Kind::Files | Kind::Console
-                        if active
-                            && !w.con.busy.load(Ordering::Relaxed)
-                            && matches!(self.drag, Some(DragMode::Move { id, .. }) if id == w.id)
-                            && !chrome.content.contains(pointer.0, pointer.1)
-                            && w.r.area() * 4 <= DRAG_CONTENT_BYTES =>
-                    {
-                        draw_drag_content(&mut ctx, w, &mut self.drag_content);
+            for piece in pieces {
+                surf.clip = piece;
+                if !w.r.expand(SHADOW_PAD).overlaps(piece) {
+                    continue;
+                }
+                let active = Some(w.id) == focus;
+                let mut ctx = DrawCtx {
+                    surf,
+                    fonts,
+                    materials,
+                    theme: &theme,
+                };
+                let chrome = draw_window_frame(
+                    &mut ctx,
+                    w.r,
+                    w.kind.icon(),
+                    w.kind.title(),
+                    active,
+                    pointer,
+                );
+                let prev_clip = ctx.surf.clip;
+                ctx.surf.clip = prev_clip
+                    .intersect(chrome.content)
+                    .clip(ctx.surf.w, ctx.surf.h);
+                if !ctx.surf.clip.is_empty() {
+                    match w.kind {
+                        Kind::Files | Kind::Console
+                            if active
+                                && !w.con.busy.load(Ordering::Relaxed)
+                                && matches!(self.drag, Some(DragMode::Move { id, .. }) if id == w.id)
+                                && !chrome.content.contains(pointer.0, pointer.1)
+                                && w.r.area() * 4 <= DRAG_CONTENT_BYTES =>
+                        {
+                            draw_drag_content(&mut ctx, w, &mut self.drag_content);
+                        }
+                        Kind::Console => draw_console(&mut ctx, chrome.content, &w.con, active),
+                        Kind::Files => draw_files(&mut ctx, chrome.content, &w.files, pointer),
+                        Kind::Diag => draw_diagnostics(
+                            &mut ctx,
+                            chrome.content,
+                            diag_lines.as_deref().unwrap_or(&[]),
+                        ),
+                        Kind::Gallery => w.gallery.render(&mut ctx, chrome.content, pointer),
+                        Kind::About => draw_about(
+                            &mut ctx,
+                            chrome.content,
+                            &facts.kernel,
+                            &facts.arch,
+                            &facts.present,
+                            facts.res,
+                        ),
                     }
-                    Kind::Console => draw_console(&mut ctx, chrome.content, &w.con, active),
-                    Kind::Files => draw_files(&mut ctx, chrome.content, &w.files, pointer),
-                    Kind::Diag => draw_diagnostics(
-                        &mut ctx,
-                        chrome.content,
-                        diag_lines.as_deref().unwrap_or(&[]),
-                    ),
-                    Kind::Gallery => w.gallery.render(&mut ctx, chrome.content, pointer),
-                    Kind::About => draw_about(
-                        &mut ctx,
-                        chrome.content,
-                        &facts.kernel,
-                        &facts.arch,
-                        &facts.present,
-                        facts.res,
-                    ),
                 }
             }
-            ctx.surf.clip = prev_clip;
         }
+        surf.clip = clip;
     }
 
+    /// `local` is (affected panel columns, their recomposed support) when
+    /// only part of the panel is repainted.
     fn compose_chrome(
         &self,
         surf: &mut Surface,
         fonts: &mut FontEngine,
         materials: &mut MaterialEngine,
+        local: Option<(Rect, Rect)>,
     ) {
         // 3. Top system bar (material / optional backdrop blur)
         let mut ctx = DrawCtx {
@@ -1371,13 +1431,19 @@ impl Ui {
                 MaterialEngine::support(self.menu_rect(), self.panel_material(), ctx.surf.bounds());
             ctx.materials.capture_backdrop(ctx.surf, support);
         }
-        ctx.materials.paint_in_domain(
-            ctx.surf,
-            Rect::new(0, 0, self.w, PANEL_H),
-            0,
-            self.panel_material(),
-            Rect::new(0, 0, self.w, self.h),
-        );
+        let bar = Rect::new(0, 0, self.w, PANEL_H);
+        let screen = Rect::new(0, 0, self.w, self.h);
+        if let Some((affected, support)) = local {
+            let clip = ctx.surf.clip;
+            ctx.surf.clip = clip.intersect(affected);
+            ctx.materials
+                .paint_local(ctx.surf, bar, 0, self.panel_material(), (screen, support));
+            self.draw_panel_foreground(&mut ctx);
+            ctx.surf.clip = clip;
+            return;
+        }
+        ctx.materials
+            .paint_in_domain(ctx.surf, bar, 0, self.panel_material(), screen);
 
         if self.launcher {
             self.draw_menu(&mut ctx);
@@ -1635,6 +1701,24 @@ impl Ui {
 }
 
 // ---------------------------------------------------------------- migrated native apps
+
+/// Parts of `clip` outside every cover, as disjoint rectangles. Past
+/// `MAX_PIECES` the remaining covers are ignored, which only draws more.
+fn uncovered<'a>(clip: Rect, covers: impl Iterator<Item = &'a Rect>) -> Vec<Rect> {
+    const MAX_PIECES: usize = 8;
+    let mut pieces = vec![clip];
+    for &cover in covers {
+        if pieces.len() > MAX_PIECES {
+            break;
+        }
+        pieces = pieces
+            .into_iter()
+            .flat_map(|piece| piece.subtract(cover))
+            .filter(|piece| !piece.is_empty())
+            .collect();
+    }
+    pieces
+}
 
 fn draw_console(ctx: &mut DrawCtx<'_>, content: Rect, con: &Console, active: bool) {
     let c = ctx.theme.colors;
@@ -2245,6 +2329,103 @@ mod tests {
         check_partial(&mut u, &mut partial, &mut fonts, &mut mats);
         assert!(misses > 1 && mats.blur_hits > 0);
     }
+    #[test]
+    fn render_stress_drag_matches_full_render_every_frame() {
+        // Occluded lower layers, local panel repaints, drag snapshots and
+        // blur cache reuse along the benchmark's render_workload path.
+        for blur in [true, false] {
+            let mut u = ui();
+            let mut partial = Surface::new(u.w, u.h, Color::hex(0));
+            let mut fonts = FontEngine::load_system();
+            let mut mats = MaterialEngine::new(BlurPolicy {
+                enabled: blur,
+                budget_us: 1_000_000,
+                ..Default::default()
+            });
+            u.open(Kind::Console);
+            for _ in 0..30 {
+                u.note("aizo".into());
+            }
+            u.windows[0].r = Rect::new(-20, PANEL_H, 580, 350);
+            u.open(Kind::Files);
+            check_partial(&mut u, &mut partial, &mut fonts, &mut mats);
+            u.handle(Ev::MoveTo { x: 240, y: 100 });
+            u.handle(Ev::Button {
+                code: input::BTN_LEFT,
+                down: true,
+            });
+            for i in 0..24i32 {
+                let s = if (i / 4) % 2 == 0 { 1 } else { -1 };
+                let k = (i % 4) + 1;
+                u.handle(Ev::MoveTo {
+                    x: 240 + (s * 200 * k).div_euclid(4),
+                    y: 100 + (s * 140 * k).div_euclid(4),
+                });
+                check_partial(&mut u, &mut partial, &mut fonts, &mut mats);
+            }
+            u.handle(Ev::Button {
+                code: input::BTN_LEFT,
+                down: false,
+            });
+            check_partial(&mut u, &mut partial, &mut fonts, &mut mats);
+            if blur {
+                assert!(mats.blur_hits > 0 && mats.blur_misses > 0);
+                assert_eq!(mats.blur_fallbacks, 0);
+            }
+        }
+    }
+
+    #[test]
+    fn occluded_layers_and_gallery_beneath_windows_match_full_render() {
+        let mut u = ui();
+        let mut partial = Surface::new(u.w, u.h, Color::hex(0));
+        let mut fonts = FontEngine::load_system();
+        let mut mats = MaterialEngine::new(BlurPolicy {
+            budget_us: 1_000_000,
+            ..Default::default()
+        });
+        // More covers than the piece limit, a Gallery underneath, odd edges.
+        u.open(Kind::Gallery);
+        for kind in [
+            Kind::About,
+            Kind::Console,
+            Kind::Diag,
+            Kind::About,
+            Kind::Files,
+        ] {
+            u.open(kind);
+        }
+        let rects = [
+            Rect::new(30, 40, 720, 560),
+            Rect::new(100, 120, 420, 240),
+            Rect::new(-40, 300, 580, 350),
+            Rect::new(600, 60, 540, 390),
+            Rect::new(250, 500, 420, 240),
+            Rect::new(380, 200, 600, 400),
+        ];
+        for (win, r) in u.windows.iter_mut().zip(rects) {
+            win.r = r;
+        }
+        u.damage = Rect::new(0, 0, u.w, u.h);
+        check_partial(&mut u, &mut partial, &mut fonts, &mut mats);
+        for (i, damage) in [
+            Rect::new(0, 0, 1024, 60),
+            Rect::new(90, 110, 500, 400),
+            Rect::new(370, 190, 640, 420),
+            Rect::new(5, 290, 300, 300),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let old = u.windows[1 + i % 4].r;
+            u.windows[1 + i % 4].r = old.translate(13, -7);
+            u.dmg_window(old.union(old.translate(13, -7)));
+            u.dmg(damage);
+            check_partial(&mut u, &mut partial, &mut fonts, &mut mats);
+        }
+        assert_eq!(mats.blur_fallbacks, 0);
+    }
+
     #[test]
     fn dragged_file_content_matches_uncached_render_after_move() {
         let mut u = ui();

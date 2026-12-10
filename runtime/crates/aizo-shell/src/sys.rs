@@ -111,6 +111,16 @@ impl Mapping {
         // SAFETY: ptr/len describe a live mapping owned by self; &mut self gives exclusive access.
         unsafe { std::slice::from_raw_parts_mut(self.ptr, self.len) }
     }
+    /// The mapping as 32-bit words, for whole-pixel copies of XRGB8888 rows.
+    pub fn as_mut_words(&mut self) -> &mut [u32] {
+        assert!(self.ptr.align_offset(align_of::<u32>()) == 0);
+        // SAFETY: ptr/len describe a live mapping owned by self and &mut self gives exclusive access. mmap returns a
+        // page-aligned address (checked above for u32), the length is truncated to whole words, and every bit
+        // pattern is a valid u32.
+        unsafe {
+            std::slice::from_raw_parts_mut(self.ptr.cast::<u32>(), self.len / size_of::<u32>())
+        }
+    }
 }
 
 impl Drop for Mapping {

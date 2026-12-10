@@ -8,7 +8,8 @@ Host-side numbers (QEMU process CPU seconds, RSS/HWM) come from /proc/<qemu pid>
 markers (aizo-shell `metrics`/`stats`, Pulse). Host and guest memory are reported separately and never summed.
 Env: AIZO_GFX_RUNS (default 5)  AIZO_GFX_SUITE (comma list of: res,blur,pulse,present,mem; default res,pulse,present,mem)  AIZO_GFX_IDLE (s, default 8)
      AIZO_GFX_PHASE (s per active phase, default 6)
-     AIZO_GFX_ARTIFACT_DIR (default: artifacts)  AIZO_GFX_OUTPUT (default: timestamped results directory)"""
+     AIZO_GFX_ARTIFACT_DIR (default: artifacts)  AIZO_GFX_OUTPUT (default: timestamped results directory)
+     AIZO_GFX_LEGACY_TERMINAL=1 reproduces the M004-and-earlier terminal input, whose "|" was never delivered"""
 import datetime, hashlib, json, os, platform, re, sys, time
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "../../tests/gfx"))
 from gfxlib import *
@@ -21,6 +22,8 @@ ART = os.path.abspath(os.environ.get("AIZO_GFX_ARTIFACT_DIR", os.path.join(ROOT,
 HZ = os.sysconf("SC_CLK_TCK")
 RES = os.environ.get("AIZO_GFX_RESOLUTIONS", "640x480,1024x768,1280x800,1600x900,1920x1080").split(",")
 IDLE_ONLY = os.environ.get("AIZO_GFX_IDLE_ONLY") == "1"
+TERMINAL_COMMAND = "yes aizo | head -n 600"
+LEGACY_TERMINAL = os.environ.get("AIZO_GFX_LEGACY_TERMINAL") == "1"
 
 def proc_cpu_s(pid):
     f = open(f"/proc/{pid}/stat").read(); r = f[f.rfind(")") + 2:].split()
@@ -105,7 +108,12 @@ def one_run(cfg, run, kind):
         prev = (st0.get("guest_cpu_busy", 0), st0.get("guest_cpu_total", 0))
         r["window_move"], n, prev = phase(g, "window_move", PH, lambda: drag(g, 200, 70, 120, 80, 4 * PH, 0.25), n, prev)
         def term():
-            g.typ("yes aizo | head -n 600"); g.key("ret")
+            if LEGACY_TERMINAL:  # M004 and earlier: the dropped "|" left `yes` running through later phases
+                g.typ("yes aizo "); g.typ(" head -n 600")
+            else:
+                g.typ(TERMINAL_COMMAND)
+            g.key("ret")
+        r["terminal_command"] = "yes aizo  head -n 600" if LEGACY_TERMINAL else TERMINAL_COMMAND
         r["terminal"], n, prev = phase(g, "terminal", PH, term, n, prev)
         def files():
             g.click(36, 14); g.wait_for(r"launcher open", 20); g.click(80, 133); g.wait_for(r"window-open Files", 20); time.sleep(0.5)
@@ -143,7 +151,7 @@ if __name__ == "__main__":
         sys.exit("select a graphics benchmark suite and a positive run count")
     failed = False
     meta = {"stamp": STAMP, "accel": ACCEL, "runs_per_config": RUNS, "preliminary": RUNS < 30, "host": platform.platform(), "cpu_count": os.cpu_count(),
-            "qemu": os.popen("qemu-system-x86_64 --version | head -1").read().strip(), "idle_s": IDLE, "phase_s": PH,
+            "qemu": os.popen("qemu-system-x86_64 --version | head -1").read().strip(), "idle_s": IDLE, "phase_s": PH, "legacy_terminal": LEGACY_TERMINAL,
             "artifacts": {p: hashlib.sha256(open(os.path.join(ART, p), "rb").read()).hexdigest() for p in ("bzImage-min", "initramfs-min.cpio.zst", "initramfs-gfx-overlay.cpio.zst", "initramfs-gfx.cpio.zst")},
             "sizes": {p: os.path.getsize(os.path.join(ART, p)) for p in ("bzImage-min", "initramfs-min.cpio.zst", "initramfs-gfx-overlay.cpio.zst", "initramfs-gfx.cpio.zst")},
             "cpu_quota": open("/sys/fs/cgroup/cpu.max").read().strip() if os.path.isfile("/sys/fs/cgroup/cpu.max") else None,

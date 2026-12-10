@@ -5,7 +5,7 @@
 use crate::font::{FontEngine, TextStyle, TypeScale};
 use crate::geom::Rect;
 use crate::icon::{draw_icon, Icon};
-use crate::material::{Material, MaterialDepth, MaterialEngine};
+use crate::material::{Material, MaterialDepth, MaterialEngine, Sampling};
 use crate::surface::Surface;
 use crate::tokens::{Color, Elevation, Radius, Spacing, Theme};
 
@@ -79,7 +79,14 @@ fn draw_popover_body(ctx: &mut DrawCtx<'_>, r: Rect, radius: i32, use_blur: bool
         r,
         radius,
         mat,
-        (ctx.surf.bounds(), captured),
+        (
+            ctx.surf.bounds(),
+            if captured {
+                Sampling::Captured
+            } else {
+                Sampling::Domain
+            },
+        ),
         |s| s.draw_shadow(r, radius, Elevation::POPOVER, ctx.theme.colors.shadow_color),
     );
     ctx.surf
@@ -555,7 +562,9 @@ pub fn draw_window_frame(
     } else {
         Elevation::WINDOW_INACTIVE
     };
-    ctx.surf.draw_shadow(r, Radius::LG, elev, c.shadow_color);
+    // The body and title bar below cover every pixel the shadow can skip.
+    ctx.surf
+        .draw_shadow_under_opaque(r, Radius::LG, elev, c.shadow_color);
 
     // 2. Opaque window body (application content stays opaque for readability & performance)
     let body_bg = if active {

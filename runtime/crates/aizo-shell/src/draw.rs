@@ -26,8 +26,8 @@ pub const CURSOR: [&str; 17] = [
 pub const CURSOR_W: i32 = 12;
 pub const CURSOR_H: i32 = 17;
 
-/// Paint the cursor straight into a scanout buffer (XRGB8888, byte pitch), clipped to the screen.
-pub fn paint_cursor(buf: &mut [u8], pitch: usize, sw: i32, sh: i32, cx: i32, cy: i32) {
+/// Paint the cursor straight into a scanout buffer (XRGB8888 words, row stride in words), clipped to the screen.
+pub fn paint_cursor(buf: &mut [u32], stride: usize, sw: i32, sh: i32, cx: i32, cy: i32) {
     for (row, line) in CURSOR.iter().enumerate() {
         let y = cy + row as i32;
         if y < 0 || y >= sh {
@@ -43,8 +43,7 @@ pub fn paint_cursor(buf: &mut [u8], pitch: usize, sw: i32, sh: i32, cx: i32, cy:
             } else {
                 CURSOR_FILL
             };
-            let o = y as usize * pitch + x as usize * 4;
-            buf[o..o + 4].copy_from_slice(&c.to_le_bytes());
+            buf[y as usize * stride + x as usize] = c.to_le();
         }
     }
 }

@@ -41,18 +41,15 @@ impl Color {
         if alpha == 255 {
             return src.0;
         }
+        // Red and blue share one word in 16-bit lanes; each lane holds at most
+        // 255 * 255 + 127, and (x + (x >> 8) + 1) >> 8 equals x / 255 there.
         let a = alpha as u32;
         let inv = 255 - a;
-        let dr = (dst >> 16) & 0xFF;
-        let dg = (dst >> 8) & 0xFF;
-        let db = dst & 0xFF;
-        let sr = (src.0 >> 16) & 0xFF;
-        let sg = (src.0 >> 8) & 0xFF;
-        let sb = src.0 & 0xFF;
-        let r = (sr * a + dr * inv + 127) / 255;
-        let g = (sg * a + dg * inv + 127) / 255;
-        let b = (sb * a + db * inv + 127) / 255;
-        (r << 16) | (g << 8) | b
+        let rb = (dst & 0x00FF_00FF) * inv + (src.0 & 0x00FF_00FF) * a + 0x007F_007F;
+        let rb = ((rb + ((rb >> 8) & 0x00FF_00FF) + 0x0001_0001) >> 8) & 0x00FF_00FF;
+        let g = ((dst >> 8) & 0xFF) * inv + ((src.0 >> 8) & 0xFF) * a + 127;
+        let g = (g + (g >> 8) + 1) >> 8;
+        rb | (g << 8)
     }
 
     /// Linearly interpolate between `self` and `other` (`t` in `0..=255`).
@@ -333,6 +330,24 @@ mod tests {
         assert_eq!(Palette::LIGHT.elevated, Color::hex(0xE6E6EB));
         assert_eq!(Palette::LIGHT.text_primary, Color::hex(0x18181B));
         assert_eq!(Palette::LIGHT.accent, Color::hex(0x345DE6));
+    }
+
+    #[test]
+    fn lane_blend_equals_per_channel_division() {
+        for alpha in 0..=255u32 {
+            for d in 0..=255u32 {
+                for src in (0..=255u32).step_by(3).chain([254, 255]) {
+                    let dst = (d << 16) | ((255 - d) << 8) | (d / 2);
+                    let color = Color((src << 16) | ((src / 3) << 8) | (255 - src));
+                    let got = Color::blend_over(dst, color, alpha as u8);
+                    let chan = |v: u32, s: u32| (s * alpha + v * (255 - alpha) + 127) / 255;
+                    assert_eq!(got >> 16, chan(d, src));
+                    assert_eq!((got >> 8) & 0xff, chan(255 - d, src / 3));
+                    assert_eq!(got & 0xff, chan(d / 2, 255 - src));
+                    assert_eq!(got >> 24, 0);
+                }
+            }
+        }
     }
 
     #[test]
