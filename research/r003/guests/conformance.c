@@ -26,7 +26,7 @@ static u64 loop_insn(u64 n) { u64 acc = 0; __asm__ volatile("1: add %%rcx,%0\n l
 static u64 jrcxz_insn(u64 c) { u64 r = 1; __asm__ volatile("jrcxz 1f\n mov $2,%0\n1:\n" : "+r"(r) : "c"(c)); return r; }
 
 /* Flags written before a syscall must be intact after it (cmp; syscall; setb). */
-static u64 flags_across_syscall(void) {
+__attribute__((unused)) static u64 flags_across_syscall(void) {
   u64 r; static const char m[1] = {0};
   __asm__ volatile("mov $1,%%eax\n mov $1,%%edi\n lea %1,%%rsi\n xor %%edx,%%edx\n"
                    "mov $3,%%r8\n cmp $5,%%r8\n syscall\n setb %%al\n movzbl %%al,%%eax\n"
@@ -34,7 +34,7 @@ static u64 flags_across_syscall(void) {
   return r;
 }
 /* An XMM value must survive a syscall exit and a dispatcher round trip. */
-static u64 xmm_across_syscall(void) {
+__attribute__((unused)) static u64 xmm_across_syscall(void) {
   u64 lo; static const char m[1] = {0};
   __asm__ volatile("mov $0x1122334455667788,%%rax\n movq %%rax,%%xmm7\n pshufd $0x44,%%xmm7,%%xmm7\n"
                    "mov $1,%%eax\n mov $1,%%edi\n lea %1,%%rsi\n xor %%edx,%%edx\n syscall\n"
@@ -43,7 +43,7 @@ static u64 xmm_across_syscall(void) {
   return lo;
 }
 /* MXCSR round-toward-zero must persist across a syscall, then be restored. */
-static u64 mxcsr_mode(void) {
+__attribute__((unused)) static u64 mxcsr_mode(void) {
   /* Whole sequence in asm: the compiler may not reorder FP ops across an MXCSR write it cannot see. */
   u32 old, rz, x, y; static const char m[1] = {0}; float one = 1.0f, three = 3.0f;
   __asm__ volatile("stmxcsr %0" : "=m"(old)); rz = (old & ~0x6000u) | 0x6000u;
@@ -74,9 +74,16 @@ int main(int argc, char **argv) {
   out("loop", loop_insn(1000));
   out("jrcxz_taken", jrcxz_insn(0));
   out("jrcxz_not_taken", jrcxz_insn(5));
+#if defined(NATIVE) && defined(__APPLE__)
+  /* These probes issue raw *Linux* syscalls (and test Linux's guarantee that RFLAGS survive a syscall; Darwin sets
+   * CF on return by design). A Darwin-native build cannot produce a Linux baseline for them: print n/a. The engine's
+   * values are still checked against native Linux in the Linux CI job. */
+  puts_("flags_across_syscall n/a\nxmm_across_syscall n/a\nmxcsr_rz_then_rn n/a\n");
+#else
   out("flags_across_syscall", flags_across_syscall());
   out("xmm_across_syscall", xmm_across_syscall());
   out("mxcsr_rz_then_rn", mxcsr_mode());
+#endif
   out("df_backwards_copy", df_backwards());
   out("adc_chain", adc_chain(1000));
   out("cmov_setcc", cmov_setcc(100000));
