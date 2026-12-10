@@ -90,10 +90,11 @@ fn cmd_hvf_check(args: &[String]) -> ExitCode {
         }
         println!(
             "HVF verdict     : {}",
-            if r.ready {
-                "READY (prerequisites observed; a smoke boot is still required before any claim)"
-            } else {
-                "BLOCKED"
+            match r.verdict {
+                "ready" =>
+                    "READY (VM creation observed; a smoke boot is still required before any claim)",
+                "unverified" => "UNVERIFIED (nothing missing, but HVF was not observed to work)",
+                _ => "BLOCKED",
             }
         );
     }
@@ -117,6 +118,11 @@ fn cmd_doctor(args: &[String]) -> ExitCode {
         }
     }
     let hw = h.kvm_usable || h.hvf_usable;
+    if let Some(e) = &h.hvf_error
+        && h.os == "macos"
+    {
+        notes.push(format!("hvf: {e}"));
+    }
     if !hw {
         notes.push("no hardware accelerator usable: only TCG (emulation) results possible; performance numbers are NOT comparable to HVF/KVM".into());
     }
@@ -201,11 +207,12 @@ fn cmd_boot(args: &[String]) -> ExitCode {
         Err(e) => return vm_err(e),
     };
     let sd = vm.shutdown();
-    let ok = matches!(&sd, Ok(s) if s.graceful && s.exit_ok);
+    let ok = matches!(&sd, Ok(s) if s.clean());
     let out = json!({
         "accel": vm.accel().qemu_name(), "hardware_accel": vm.accel().is_hardware(),
         "boot_to_ready_ms": ms, "guest_uptime_ms_at_ready": up, "kernel": ready.kernel_release, "pid1": ready.pid1,
         "checks": ready.checks, "shutdown_graceful": ok,
+        "shutdown_error": sd.as_ref().err().map(|e| e.to_string()).or_else(|| sd.as_ref().ok().and_then(|s| s.request_error.clone())),
         "shutdown_ms": sd.as_ref().map(|s| s.elapsed.as_secs_f64() * 1000.0).ok(), "serial_log": vm.serial_log(),
     });
     if flag(args, "--json") {
@@ -454,7 +461,15 @@ fn cmd_bench(args: &[String]) -> ExitCode {
             "host_process": host_after.map(|s| json!({"rss_kb": s.rss_kb, "peak_rss_kb": s.hwm_kb})),
             "host_idle_cpu_pct_of_total": host_cpu_pct_total, "host_idle_cpu_pct_of_one_cpu": host_cpu_pct_of_one, "idle_window_s": wall,
             "shutdown_ms": sd.as_ref().map(|s| s.elapsed.as_secs_f64() * 1000.0).ok(), "shutdown_graceful": sd.as_ref().map(|s| s.graceful).unwrap_or(false),
+            "shutdown_clean": sd.as_ref().map(|s| s.clean()).unwrap_or(false),
+            "shutdown_exit_ok": sd.as_ref().map(|s| s.exit_ok).unwrap_or(false),
+            "shutdown_error": sd.as_ref().err().map(|e| e.to_string()).or_else(|| sd.as_ref().ok().and_then(|s| s.request_error.clone())),
+            "ok": sd.as_ref().map(|s| s.clean()).unwrap_or(false),
         });
+        // A run whose QEMU was killed or exited non-zero is a failed run (pre-R003 it was recorded as a sample).
+        if !sd.as_ref().map(|s| s.clean()).unwrap_or(false) {
+            failures += 1;
+        }
         println!("{rec}");
         lines.push(rec);
         cleanup(&vm, false);

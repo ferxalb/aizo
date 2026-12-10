@@ -5,16 +5,18 @@ import http from "node:http"; import fs from "node:fs"; import path from "node:p
 import { chromium } from "playwright-core";
 const arg = (k, d) => { const i = process.argv.indexOf("--" + k); return i < 0 ? d : (process.argv[i + 1]?.startsWith("--") || i + 1 >= process.argv.length ? true : process.argv[i + 1]); };
 const MODE = arg("mode", "warm"), RUNS = +arg("runs", 5), OUT = arg("out"), HEADED = process.argv.includes("--headed");
-const PKG = process.env.UK_PKG, EROFS = process.env.UK_EROFS, HTML = new URL("./r002_bench.html", import.meta.url).pathname;
+const PKG = process.env.UK_PKG, EROFS = process.env.UK_EROFS;
+if (!PKG || !EROFS || !OUT) { console.error("set UK_PKG, UK_EROFS and --out"); process.exit(2); }
+const HTML = new URL("./r002_bench.html", import.meta.url).pathname;
 const server = http.createServer((req, res) => {
   const u = new URL(req.url, "http://x"); let f;
-  if (u.pathname === "/bench.html") f = HTML; else if (u.pathname.startsWith("/dist/")) f = path.join(PKG, u.pathname); else if (u.pathname === "/alpine.erofs") f = EROFS; else if (u.pathname === "/data.img" && process.env.UK_DATA) f = process.env.UK_DATA;
+  if (u.pathname === "/bench.html") f = HTML; else if (u.pathname.startsWith("/dist/")) { f = path.resolve(PKG, "." + u.pathname); if (!f.startsWith(path.resolve(PKG) + path.sep)) f = null; } else if (u.pathname === "/alpine.erofs") f = EROFS; else if (u.pathname === "/data.img" && process.env.UK_DATA) f = process.env.UK_DATA;
   if (!f || !fs.existsSync(f)) { res.writeHead(404); return res.end(); }
   const st = fs.statSync(f); const h = { "Cross-Origin-Opener-Policy": "same-origin", "Cross-Origin-Embedder-Policy": "require-corp", "Accept-Ranges": "bytes", "Content-Type": f.endsWith(".wasm") ? "application/wasm" : f.endsWith(".mjs") ? "text/javascript" : f.endsWith(".html") ? "text/html" : "application/octet-stream", "Cache-Control": "max-age=3600" };
   const m = /bytes=(\d+)-(\d*)/.exec(req.headers.range || "");
   if (m) { const a = +m[1], b = m[2] ? +m[2] : st.size - 1; res.writeHead(206, { ...h, "Content-Range": `bytes ${a}-${b}/${st.size}`, "Content-Length": b - a + 1 }); fs.createReadStream(f, { start: a, end: b }).pipe(res); }
   else { res.writeHead(200, { ...h, "Content-Length": st.size }); fs.createReadStream(f).pipe(res); }
-}).listen(0);
+}).listen(0, "127.0.0.1"); // R003 audit: loopback only (was all interfaces)
 await new Promise((r) => server.once("listening", r)); const PORT = server.address().port;
 const psRss = (pids) => { if (!pids.length) return 0; return execFileSync("ps", ["-o", "rss=", "-p", pids.join(",")]).toString().split("\n").filter(Boolean).reduce((a, b) => a + +b, 0); };
 const treePids = (root) => { const out = execFileSync("ps", ["-A", "-o", "pid=,ppid="]).toString().trim().split("\n").map((l) => l.trim().split(/\s+/).map(Number)); const kids = new Map(); for (const [p, pp] of out) (kids.get(pp) ?? kids.set(pp, []).get(pp)).push(p); const all = [root], q = [root]; while (q.length) for (const k of kids.get(q.pop()) ?? []) { all.push(k); q.push(k); } return all; };
@@ -26,7 +28,7 @@ async function oneRun(ctxFactory, i) {
   const rec = { target: "unkernel-browser", mode: MODE, run: i, chrome: browser.version(), headed: HEADED, ok: false };
   try {
     const page = await ctx.newPage(); page.on("pageerror", (e) => (rec.pageerror = String(e)));
-    await page.goto(`http://localhost:${PORT}/bench.html`); await page.waitForFunction("window.ready === true");
+    await page.goto(`http://127.0.0.1:${PORT}/bench.html`); await page.waitForFunction("window.ready === true");
     rec.support = await page.evaluate("window.support()");
     const rootPid = (await procInfo(bs)).find((p) => p.type === "browser")?.id;
     const r0 = await page.evaluate("window.bootOnly()"); Object.assign(rec, r0);
@@ -59,4 +61,7 @@ if (MODE === "cold") {
   for (let i = 1; i <= RUNS; i++) { for (const p of ctx.pages()) await p.close().catch(() => {}); const rec = await oneRun(mk, i); fs.appendFileSync(OUT, JSON.stringify({ ...meta, ...rec }) + "\n"); console.log(i, rec.ok, Math.round(rec.boot_to_prompt_ms ?? -1), rec.error ?? ""); }
   await ctx.close(); fs.rmSync(dir, { recursive: true, force: true });
 }
-server.close(); process.exit(0);
+server.close();
+// R003 audit: exit status reflects the runs (was always 0).
+const lines = fs.readFileSync(OUT, "utf8").trim().split("\n").map((l) => JSON.parse(l)).filter((r) => r.mode === MODE);
+process.exit(lines.slice(-RUNS).every((r) => r.ok) ? 0 : 1);

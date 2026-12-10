@@ -128,7 +128,7 @@ pub fn run(
         && mv
         && clk
         && key
-        && sd.graceful
+        && sd.clean()
         && clean
         && !orphan
         && (mode == Mode::CompatTcg || accel.is_hardware());
@@ -148,7 +148,8 @@ pub fn run(
             "idle_cpu_pct_of_total": cpu_pct_of_one.map(|p| p / logical),
             "guest_memory_mib": cfg.vm.memory_mib, "guest_vcpus": cfg.vm.vcpus,
         },
-        "shutdown": {"graceful": sd.graceful, "ms": sd.elapsed.as_secs_f64() * 1000.0, "exit_ok": sd.exit_ok},
+        "shutdown": {"graceful": sd.graceful, "ms": sd.elapsed.as_secs_f64() * 1000.0, "exit_ok": sd.exit_ok,
+                     "timed_out": sd.timed_out, "request_error": sd.request_error},
         "cleanup": {"helpers_exited": clean, "qemu_pid_still_alive": orphan},
         "pass": ok,
     });
