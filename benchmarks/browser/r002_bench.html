@@ -1,0 +1,57 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>R002 unkernel browser bench</title>
+<canvas id="c" width="800" height="600"></canvas>
+<script type="module">
+// Uses ONLY the published npm package (dist/web.mjs + dist/unkernel.wasm) as shipped. No kernel rebuild.
+import { createKernel, checkSupport } from "/dist/web.mjs";
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const dec = new TextDecoder();
+const stat = (l) => { l = [...l].sort((a, b) => a - b); return { n: l.length, min: l[0], median: l[l.length >> 1], p95: l[Math.max(0, Math.floor(l.length * 0.95) - 1)], max: l[l.length - 1] }; };
+
+async function bootVm(opts = {}) {
+  const t0 = performance.now();
+  const vm = await createKernel({ distro: "/alpine.erofs", ...opts });
+  const s = { buf: "", waiters: [], vm, t0, tCreated: performance.now() - t0 };
+  vm.output.pipeTo(new WritableStream({ write(b) { s.buf += dec.decode(b, { stream: true }); s.check(); } }));
+  s.check = () => { for (const w of [...s.waiters]) { const i = s.buf.indexOf(w.needle); if (i >= 0) { s.last = s.buf.slice(0, i); s.buf = s.buf.slice(i + w.needle.length); s.waiters.splice(s.waiters.indexOf(w), 1); w.res(performance.now()); } } };
+  s.wait = (needle, ms = 120000) => new Promise((res, rej) => { s.waiters.push({ needle, res }); s.check(); setTimeout(() => rej(new Error("timeout waiting " + needle + " tail=" + s.buf.slice(-200))), ms); });
+  s.cmd = async (c, marker, ms) => { s.buf = ""; const t = performance.now(); vm.write(c + "\n"); const t1 = await s.wait(marker + "\r", ms); return t1 - t; };
+  return s;
+}
+window.support = () => checkSupport();
+window.bootOnly = async () => {
+  const s = await bootVm();
+  const tp = await s.wait("⇒");
+  const r = { boot_to_prompt_ms: tp - s.t0, create_kernel_ms: s.tCreated };
+  window.__s = s; return r;
+};
+window.battery = async ({ rtt = 25, workloads = true }) => {
+  const s = window.__s; const rec = {};
+  rec.first_cmd_ms = await s.cmd("echo B$((6*7))", "B42");
+  rec.rtt_hot_ms = stat(await (async () => { const o = []; for (let i = 0; i < rtt; i++) o.push(await s.cmd("echo L$((1+2))", "L3")); return o; })());
+  const idle = []; for (let i = 0; i < rtt; i++) { await sleep(150); idle.push(await s.cmd("echo L$((1+2))", "L3")); } rec.rtt_idle_ms = stat(idle);
+  const key = []; for (let i = 0; i < rtt; i++) { await sleep(150); s.buf = ""; const t = performance.now(); s.vm.write("q"); const t1 = await s.wait("q", 5000); key.push(t1 - t); s.vm.write("\x15"); await sleep(50); } rec.key_echo_idle_ms = stat(key);
+  if (workloads) {
+    let ms = await s.cmd("i=0; while [ $i -lt 500 ]; do /bin/true; i=$((i+1)); done; echo PX$((6*7))", "PX42", 600000); rec.spawn_exec = { total_ms: ms, n: 500, per_op_us: ms * 1000 / 500 };
+    ms = await s.cmd("i=0; while [ $i -lt 1000 ]; do ( : ); i=$((i+1)); done; echo PF$((6*7))", "PF42", 600000); rec.spawn_fork = { total_ms: ms, n: 1000, per_op_us: ms * 1000 / 1000 };
+    await s.cmd("seq 1 200000 > /tmp/in; echo G$((6*7))", "G42");
+    s.buf = ""; s.vm.write("wc -c < /tmp/in; md5sum < /tmp/in; echo W$((6*7))\n"); await s.wait("W42\r", 60000);
+    rec.input_check = { bytes: [...s.last.matchAll(/^\s*(\d+)\s*$/gm)].map((m) => m[1]), md5: [...s.last.matchAll(/^([0-9a-f]{32})\s/gm)].map((m) => m[1]) };
+    rec.compress = {}; rec.compress.gzip_ms = await s.cmd("gzip -c /tmp/in > /tmp/z; echo Z$((6*7))", "Z42", 600000);
+    s.buf = ""; s.vm.write("wc -c < /tmp/z; echo S$((6*7))\n"); await s.wait("S42\r", 60000); rec.compress.gz_bytes = [...s.last.matchAll(/^\s*(\d+)\s*$/gm)].map((m) => m[1]);
+    rec.compress.gunzip_ms = await s.cmd("gunzip -c /tmp/z | md5sum; echo U$((6*7))", "U42", 600000); rec.compress.roundtrip_md5 = [...s.last.matchAll(/^([0-9a-f]{32})\s/gm)].map((m) => m[1]);
+    rec.fsops_ms = await s.cmd("mkdir -p /tmp/d; i=0; while [ $i -lt 300 ]; do echo $i > /tmp/d/f$i; i=$((i+1)); done; cat /tmp/d/f* | wc -l; rm -rf /tmp/d; echo FS$((6*7))", "FS42", 300000);
+  }
+  rec.stats = s.vm.stats?.();
+  return rec;
+};
+window.shutdown = async () => { const s = window.__s; const t = performance.now(); s.vm.write("poweroff\n"); try { await Promise.race([s.vm.exited, sleep(30000)]); } catch (e) {} return performance.now() - t; };
+window.stopVm = async () => { try { await window.__s.vm.stop(); } catch (e) {} };
+window.sh = (c, marker, ms) => window.__s.cmd(c, marker, ms);
+window.raw = (c) => window.__s.vm.write(c);
+window.waitFor = (n, ms) => window.__s.wait(n, ms);
+window.bootGraphic = async (data) => { const s = await bootVm({ display: { width: 800, height: 600 }, ...(data ? { disks: [data] } : {}) }); await s.wait("⇒"); window.__s = s; return s.tCreated; };
+window.frameData = () => { const f = window.__s.vm.frame(); if (!f) return null; const c = document.getElementById("c"); c.width = f.width; c.height = f.height; c.getContext("2d").putImageData(new ImageData(new Uint8ClampedArray(f.data), f.width, f.height), 0, 0); return c.toDataURL("image/png"); };
+window.ready = true;
+</script>

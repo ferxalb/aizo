@@ -226,22 +226,8 @@ impl RuntimeConfig {
                 "vm.cmdline_extra: control characters or >512 bytes".into(),
             ));
         }
-        if let Some(bad) = self.vm.qemu_extra_args.iter().find(|a| {
-            matches!(
-                a.as_str(),
-                "-drive"
-                    | "-fsdev"
-                    | "-virtfs"
-                    | "-hda"
-                    | "-hdb"
-                    | "-cdrom"
-                    | "-usb"
-                    | "-usbdevice"
-            )
-        }) {
-            return Err(ConfigError::Invalid(format!(
-                "qemu_extra_args may not expose host storage/devices: {bad}"
-            )));
+        if let Err(why) = check_extra_args(&self.vm.qemu_extra_args) {
+            return Err(ConfigError::Invalid(format!("qemu_extra_args: {why}")));
         }
         let d = &self.display;
         if d.backend != DisplayBackend::None && !self.devices.graphics {
@@ -301,6 +287,159 @@ impl RuntimeConfig {
     }
 }
 
+/// Host-safety policy for the `qemu_extra_args` escape hatch (AGENTS.md #6).
+///
+/// Pre-R003 this was an exact-match deny-list: `--drive`, `-drive=...`, `-blockdev`, `-device virtio-9p-pci`,
+/// `-object memory-backend-file`, `-netdev`, `-gdb tcp::1234` or `-qmp tcp:0.0.0.0:4444` all passed. Now:
+/// options are normalised (`--x` == `-x`, `-x=v` == `-x v`), host storage / host directory / network options are
+/// refused outright, and control endpoints (QMP, monitor, gdb, chardev, serial) may only be unix sockets or
+/// loopback TCP; VNC/SPICE (unauthenticated remote display) are refused.
+pub fn check_extra_args(args: &[String]) -> Result<(), String> {
+    const HOST_STORAGE_OR_DIRS: &[&str] = &[
+        "drive",
+        "blockdev",
+        "fsdev",
+        "virtfs",
+        "hda",
+        "hdb",
+        "hdc",
+        "hdd",
+        "cdrom",
+        "fda",
+        "fdb",
+        "sd",
+        "mtdblock",
+        "pflash",
+        "usb",
+        "usbdevice",
+        "add-fd",
+        "loadvm",
+        "incoming",
+        "snapshot",
+        "netdev",
+        "net",
+        "nic",
+        "bt",
+        "spice",
+        "vnc",
+        "plugin",
+        "run-with",
+        "chroot",
+        "runas",
+        "sandbox",
+        "readconfig",
+        "writeconfig",
+    ];
+    const ENDPOINTS: &[&str] = &[
+        "qmp",
+        "qmp-pretty",
+        "monitor",
+        "mon",
+        "gdb",
+        "chardev",
+        "serial",
+        "parallel",
+        "debugcon",
+    ];
+    const DEVICE_DENY: &[&str] = &[
+        "9p",
+        "vhost-user",
+        "vfio",
+        "usb-storage",
+        "usb-host",
+        "pci-assign",
+        "ivshmem",
+        "virtio-net",
+        "e1000",
+        "rtl8139",
+        "ne2k",
+        "pcnet",
+        "vmxnet",
+    ];
+    let mut it = args.iter().peekable();
+    while let Some(a) = it.next() {
+        if !a.starts_with('-') {
+            // Value of a preceding option that needs no inspection (e.g. `-d guest_errors`).
+            continue;
+        }
+        let body = a.trim_start_matches('-');
+        let (name, inline) = match body.split_once('=') {
+            Some((n, v)) => (n, Some(v.to_string())),
+            None => (body, None),
+        };
+        if HOST_STORAGE_OR_DIRS.contains(&name) {
+            return Err(format!(
+                "may not expose host storage/directories/network or remote displays: {a}"
+            ));
+        }
+        let takes_value = ENDPOINTS.contains(&name)
+            || matches!(
+                name,
+                "device" | "object" | "global" | "machine" | "M" | "set"
+            );
+        let value = if takes_value {
+            match inline {
+                Some(v) => v,
+                None => it
+                    .next()
+                    .cloned()
+                    .ok_or_else(|| format!("{a} requires a value"))?,
+            }
+        } else {
+            continue;
+        };
+        let v = value.to_ascii_lowercase();
+        if ENDPOINTS.contains(&name) && !endpoint_is_local(&v) {
+            return Err(format!(
+                "{a} {value}: control endpoints must be unix sockets or loopback TCP without remote access"
+            ));
+        }
+        if name == "device" && DEVICE_DENY.iter().any(|d| v.contains(d)) {
+            return Err(format!(
+                "-device {value}: host passthrough/shared-dir/network devices are not allowed"
+            ));
+        }
+        if name == "object"
+            && (v.contains("memory-backend-file")
+                || v.contains("filter-dump")
+                || v.contains("tls-creds"))
+        {
+            return Err(format!("-object {value}: may not map or write host files"));
+        }
+        if matches!(name, "global" | "set" | "machine" | "M")
+            && (v.contains("file=") || v.contains("path=") || v.contains("memory-backend"))
+        {
+            return Err(format!("{a} {value}: may not reference host paths"));
+        }
+    }
+    Ok(())
+}
+
+/// True for endpoint specs that cannot be reached from another machine.
+fn endpoint_is_local(v: &str) -> bool {
+    // tcp:HOST:PORT / telnet:HOST:PORT / udp:... / websocket ; an empty host means "all interfaces".
+    for proto in ["tcp:", "telnet:", "websocket:", "udp:"] {
+        if let Some(rest) = v
+            .strip_prefix(proto)
+            .or_else(|| v.split_once(&format!(",{proto}")).map(|x| x.1))
+        {
+            let host = rest.rsplit_once(':').map(|x| x.0).unwrap_or("");
+            let host = host.trim_start_matches('[').trim_end_matches(']');
+            return matches!(host, "127.0.0.1" | "localhost" | "::1");
+        }
+    }
+    if v.contains("socket") && v.contains("host=") {
+        return v.contains("host=127.0.0.1")
+            || v.contains("host=localhost")
+            || v.contains("host=::1");
+    }
+    !(v.starts_with("udp")
+        || v.contains("dev=")
+        || v.starts_with("/dev/")
+        || v.starts_with("file:")
+        || v.contains("path=/dev"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -337,6 +476,35 @@ mod tests {
             RuntimeConfig::from_toml("[vm]\nkernel='k'\ninitrd='i'\nqemu_extra_args=['-virtfs']\n")
                 .is_err()
         );
+        for bad in [
+            &["--drive", "file=/etc/passwd"][..],
+            &["-drive=file=/dev/sda"],
+            &["-blockdev", "driver=file,filename=/x"],
+            &["-device", "virtio-9p-pci,fsdev=f,mount_tag=h"],
+            &["-object", "memory-backend-file,id=m,mem-path=/tmp/x"],
+            &["-netdev", "user,id=n"],
+            &["-gdb", "tcp::1234"],
+            &["-qmp", "tcp:0.0.0.0:4444,server"],
+            &["-monitor", "telnet::5555,server"],
+            &["-vnc", ":0"],
+            &["-chardev", "socket,id=c,host=0.0.0.0,port=9,server=on"],
+            &["-serial", "/dev/ttyS0"],
+            &["-qmp"],
+        ] {
+            let v: Vec<String> = bad.iter().map(|s| s.to_string()).collect();
+            assert!(check_extra_args(&v).is_err(), "{bad:?} must be refused");
+        }
+        for good in [
+            &["-d", "guest_errors"][..],
+            &["-qmp", "unix:/tmp/aizo-q.sock,server,nowait"],
+            &["-gdb", "tcp:127.0.0.1:1234"],
+            &["-chardev", "socket,id=c,host=127.0.0.1,port=9,server=on"],
+            &["-device", "virtio-rng-pci"],
+            &["-trace", "virtio_*"],
+        ] {
+            let v: Vec<String> = good.iter().map(|s| s.to_string()).collect();
+            assert!(check_extra_args(&v).is_ok(), "{good:?} must be allowed");
+        }
         assert!(RuntimeConfig::from_toml("workspace='/'\n[vm]\nkernel='k'\ninitrd='i'\n").is_err());
         assert!(
             RuntimeConfig::from_toml("workspace='a/../b'\n[vm]\nkernel='k'\ninitrd='i'\n").is_err()

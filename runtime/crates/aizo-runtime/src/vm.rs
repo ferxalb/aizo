@@ -72,9 +72,21 @@ pub struct HostProcStats {
 
 #[derive(Debug)]
 pub struct ShutdownInfo {
+    /// QEMU exited on its own within the shutdown timeout.
     pub graceful: bool,
     pub elapsed: Duration,
+    /// QEMU's exit status was success. Only `graceful && exit_ok` is a clean shutdown.
     pub exit_ok: bool,
+    /// The shutdown request itself failed (kept, not discarded: the cause of a forced kill).
+    pub request_error: Option<String>,
+    /// The timeout elapsed and QEMU had to be killed.
+    pub timed_out: bool,
+}
+
+impl ShutdownInfo {
+    pub fn clean(&self) -> bool {
+        self.graceful && self.exit_ok && !self.timed_out
+    }
 }
 
 pub struct Vm {
@@ -352,9 +364,13 @@ impl Vm {
     /// Ask the guest to power off through PID 1; wait for QEMU to exit; kill only if that fails.
     pub fn shutdown(&mut self) -> Result<ShutdownInfo, VmError> {
         let t0 = Instant::now();
+        let mut request_error = None;
         if self.poll_exit().is_none() {
-            // Best effort: the ack may never arrive because the guest is already going down.
-            let _ = self.request(&Request::Shutdown, Duration::from_secs(2));
+            // The ack may legitimately never arrive because the guest is already going down; the error is
+            // recorded (not discarded) so a forced kill below can be explained.
+            if let Err(e) = self.request(&Request::Shutdown, Duration::from_secs(2)) {
+                request_error = Some(e.to_string());
+            }
         }
         let deadline = t0 + self.shutdown_timeout;
         while Instant::now() < deadline {
@@ -363,17 +379,34 @@ impl Vm {
                     graceful: true,
                     elapsed: t0.elapsed(),
                     exit_ok: st.success(),
+                    request_error,
+                    timed_out: false,
                 });
             }
             std::thread::sleep(Duration::from_millis(5));
         }
-        let _ = self.child.kill();
-        let st = self.child.wait()?;
-        self.exited = Some(st);
+        // Timeout: SIGKILL, then a *bounded* reap. Pre-R003 an unbounded wait() could hang the supervisor.
+        if let Err(e) = self.child.kill()
+            && self.poll_exit().is_none()
+        {
+            return Err(VmError::Spawn(format!(
+                "shutdown timed out after {:?} and SIGKILL failed: {e}",
+                self.shutdown_timeout
+            )));
+        }
+        if self.wait_exit(Duration::from_secs(5)).is_none() {
+            return Err(VmError::Spawn(format!(
+                "shutdown timed out after {:?}; QEMU (pid {}) not reaped 5 s after SIGKILL",
+                self.shutdown_timeout,
+                self.child.id()
+            )));
+        }
         Ok(ShutdownInfo {
             graceful: false,
             elapsed: t0.elapsed(),
             exit_ok: false,
+            request_error,
+            timed_out: true,
         })
     }
 

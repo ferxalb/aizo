@@ -1,0 +1,30 @@
+# R003 research workspace. Deliberately separate from runtime/ so the production dependency tree (serde, serde_json,
+# toml, libc) is unchanged. Nothing here ships.
+[workspace]
+resolver = "3"
+members = ["crates/r003-elf", "crates/r003-dbt", "crates/r003-lkl"]
+# r003-lkl links liblkl.a and needs LKL_LIB_DIR; it is excluded from a plain `cargo test`.
+default-members = ["crates/r003-elf", "crates/r003-dbt"]
+
+[workspace.package]
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.88"
+license = "GPL-2.0-only"
+publish = false
+
+[workspace.dependencies]
+libc = "0.2"
+# Decoder + BlockEncoder (re-encodes relocated instructions, fixing RIP-relative operands and branch targets).
+iced-x86 = { version = "1.21", default-features = false, features = ["std", "decoder", "block_encoder", "instr_info"] }
+r003-elf = { path = "crates/r003-elf" }
+r003-dbt = { path = "crates/r003-dbt" }
+
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+
+[profile.release]
+opt-level = 3
+debug = 1
