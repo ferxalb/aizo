@@ -167,6 +167,21 @@ impl Rect {
         }
     }
 
+    /// The parts of `self` outside `cut`: full-width bands above and below,
+    /// then the left and right pieces of the middle rows. Pieces may be empty.
+    pub fn subtract(self, cut: Rect) -> [Rect; 4] {
+        let c = self.intersect(cut);
+        if c.is_empty() {
+            return [self, Rect::default(), Rect::default(), Rect::default()];
+        }
+        [
+            Rect::from_edges(self.x0, self.y0, self.x1, c.y0),
+            Rect::from_edges(self.x0, c.y1, self.x1, self.y1),
+            Rect::from_edges(self.x0, c.y0, c.x0, c.y1),
+            Rect::from_edges(c.x1, c.y0, self.x1, c.y1),
+        ]
+    }
+
     pub const fn translate(self, dx: i32, dy: i32) -> Rect {
         Rect {
             x0: self.x0 + dx,
@@ -190,5 +205,12 @@ mod tests {
         assert_eq!(a.union(b), Rect::from_edges(10, 10, 40, 35));
         assert_eq!(a.inset(Insets::all(4)), Rect::new(14, 14, 12, 12));
         assert_eq!(a.expand(2), Rect::new(8, 8, 24, 24));
+        let parts = a.subtract(b);
+        assert_eq!(
+            parts.iter().map(|p| p.area()).sum::<u64>(),
+            a.area() - a.intersect(b).area()
+        );
+        assert!(parts.iter().all(|p| p.is_empty() || !p.overlaps(b)));
+        assert_eq!(a.subtract(Rect::new(50, 50, 2, 2))[0], a);
     }
 }

@@ -13,7 +13,11 @@ pub struct Surface {
     wallpaper_indices: Vec<u8>,
     wallpaper_palette: [u32; 181],
     wallpaper_colors: Option<(Color, Color)>,
+    shadow_luts: Vec<((i32, i32, u8), Vec<u8>)>,
 }
+
+/// Distinct shadow shapes whose alpha tables are retained (a few KiB each).
+const SHADOW_LUTS: usize = 4;
 
 impl Surface {
     pub fn new(w: i32, h: i32, clear: Color) -> Self {
@@ -25,6 +29,7 @@ impl Surface {
             wallpaper_indices: Vec::new(),
             wallpaper_palette: [0; 181],
             wallpaper_colors: None,
+            shadow_luts: Vec::new(),
         }
     }
 
@@ -394,6 +399,23 @@ impl Surface {
     /// Smooth rounded shadow. Paint each exterior pixel once and leave the
     /// guaranteed opaque interior alone.
     pub fn draw_shadow(&mut self, r: Rect, radius: i32, elev: Elevation, color: Color) {
+        self.shadow(r, radius, elev, color, false);
+    }
+
+    /// Shadow for a body that the caller then covers with an opaque rounded
+    /// rectangle of the same `r` and `radius`. Pixels that body covers fully
+    /// are skipped; the final image equals `draw_shadow` followed by the body.
+    pub fn draw_shadow_under_opaque(
+        &mut self,
+        r: Rect,
+        radius: i32,
+        elev: Elevation,
+        color: Color,
+    ) {
+        self.shadow(r, radius, elev, color, true);
+    }
+
+    fn shadow(&mut self, r: Rect, radius: i32, elev: Elevation, color: Color, opaque: bool) {
         if elev.spread <= 0 || elev.max_alpha == 0 || r.is_empty() {
             return;
         }
@@ -401,33 +423,87 @@ impl Surface {
         let inner = r.inset(crate::geom::Insets::all(radius));
         let core = inner.translate(0, elev.offset_y);
         let outer = r.translate(0, elev.offset_y).expand(elev.spread);
-        let bands = [
-            Rect::from_edges(outer.x0, outer.y0, outer.x1, inner.y0),
-            Rect::from_edges(outer.x0, inner.y1, outer.x1, outer.y1),
-            Rect::from_edges(outer.x0, inner.y0, inner.x0, inner.y1),
-            Rect::from_edges(inner.x1, inner.y0, outer.x1, inner.y1),
-        ];
+        let vis = outer.intersect(self.clip);
+        if vis.is_empty() {
+            return;
+        }
         let inner_sq = (2 * radius).pow(2);
         let outer_sq = (2 * (radius + elev.spread)).pow(2);
-        let inverse_range = 1.0 / (outer_sq - inner_sq) as f32;
-        let strength = f32::from(elev.max_alpha);
-        for band in bands {
-            let vis = band.intersect(outer).intersect(self.clip);
-            for y in vis.y0..vis.y1 {
-                let dy = (2 * (core.y0 - y) - 1).max(2 * (y - core.y1) + 1).max(0);
-                let row = (y * self.w) as usize;
-                for x in vis.x0..vis.x1 {
+        let slot = self.shadow_lut(inner_sq, outer_sq, elev.max_alpha);
+        let lut = std::mem::take(&mut self.shadow_luts[slot].1);
+        // Squared distances below the inner radius use the strongest alpha.
+        let alpha_at = |distance_sq: i32| lut[(distance_sq.max(inner_sq) - inner_sq) as usize];
+        for y in vis.y0..vis.y1 {
+            // Columns excluded on this row: the shadow's own unpainted interior,
+            // widened to the part of the opaque body without corner coverage.
+            let (ex0, ex1) = if opaque && y >= r.y0 + radius && y < r.y1 - radius {
+                (r.x0, r.x1)
+            } else if (opaque && y >= r.y0 && y < r.y1) || (y >= inner.y0 && y < inner.y1) {
+                (inner.x0, inner.x1)
+            } else {
+                (0, 0)
+            };
+            let dy = (2 * (core.y0 - y) - 1).max(2 * (y - core.y1) + 1).max(0);
+            let dy_sq = dy * dy;
+            let row = (y * self.w) as usize;
+            let flat = alpha_at(dy_sq);
+            let spans = if ex0 < ex1 {
+                [(vis.x0, ex0.min(vis.x1)), (ex1.max(vis.x0), vis.x1)]
+            } else {
+                [(vis.x0, vis.x1), (0, 0)]
+            };
+            for (x0, x1) in spans {
+                if x0 >= x1 {
+                    continue;
+                }
+                // Within the core's column range the distance is vertical only.
+                let c0 = core.x0.clamp(x0, x1);
+                let c1 = core.x1.clamp(c0, x1);
+                for x in (x0..c0).chain(c1..x1) {
                     let dx = (2 * (core.x0 - x) - 1).max(2 * (x - core.x1) + 1).max(0);
-                    let distance_sq = dx * dx + dy * dy;
+                    let distance_sq = dx * dx + dy_sq;
                     if distance_sq < outer_sq {
-                        let falloff = (outer_sq - distance_sq.max(inner_sq)) as f32 * inverse_range;
-                        let alpha = (falloff * falloff * strength + 0.5) as u8;
                         let pixel = &mut self.px[row + x as usize];
-                        *pixel = Color::blend_over(*pixel, color, alpha);
+                        *pixel = Color::blend_over(*pixel, color, alpha_at(distance_sq));
+                    }
+                }
+                if dy_sq < outer_sq && flat != 0 {
+                    for pixel in &mut self.px[row + c0 as usize..row + c1 as usize] {
+                        *pixel = Color::blend_over(*pixel, color, flat);
                     }
                 }
             }
         }
+        self.shadow_luts[slot].1 = lut;
+    }
+
+    /// Exact shadow alpha for every squared distance in `inner_sq..outer_sq`,
+    /// evaluated with the falloff expression once per value and retained for
+    /// at most `SHADOW_LUTS` shadow shapes.
+    fn shadow_lut(&mut self, inner_sq: i32, outer_sq: i32, max_alpha: u8) -> usize {
+        let key = (inner_sq, outer_sq, max_alpha);
+        match self.shadow_luts.iter().position(|(k, _)| *k == key) {
+            Some(slot) => slot,
+            None => {
+                if self.shadow_luts.len() >= SHADOW_LUTS {
+                    self.shadow_luts.remove(0);
+                }
+                let inverse_range = 1.0 / (outer_sq - inner_sq) as f32;
+                let strength = f32::from(max_alpha);
+                let lut = (inner_sq..outer_sq)
+                    .map(|distance_sq| {
+                        let falloff = (outer_sq - distance_sq) as f32 * inverse_range;
+                        (falloff * falloff * strength + 0.5) as u8
+                    })
+                    .collect();
+                self.shadow_luts.push((key, lut));
+                self.shadow_luts.len() - 1
+            }
+        }
+    }
+
+    pub fn shadow_cache_bytes(&self) -> usize {
+        self.shadow_luts.iter().map(|(_, lut)| lut.capacity()).sum()
     }
 
     /// Subtle monochromatic desktop backdrop with restrained geometric wave (zero green).
@@ -507,6 +583,96 @@ mod tests {
         assert_eq!(s.px[4 * 40 + 4], 0x0C0C0E);
         // Center is accent
         assert_eq!(s.px[20 * 40 + 20], 0x587CFF);
+    }
+
+    /// The M004 per-pixel shadow, kept as the reference for exactness.
+    fn reference_shadow(s: &mut Surface, r: Rect, radius: i32, elev: Elevation, color: Color) {
+        let radius = radius.clamp(0, r.width().min(r.height()) / 2);
+        let inner = r.inset(crate::geom::Insets::all(radius));
+        let core = inner.translate(0, elev.offset_y);
+        let outer = r.translate(0, elev.offset_y).expand(elev.spread);
+        let bands = [
+            Rect::from_edges(outer.x0, outer.y0, outer.x1, inner.y0),
+            Rect::from_edges(outer.x0, inner.y1, outer.x1, outer.y1),
+            Rect::from_edges(outer.x0, inner.y0, inner.x0, inner.y1),
+            Rect::from_edges(inner.x1, inner.y0, outer.x1, inner.y1),
+        ];
+        let inner_sq = (2 * radius).pow(2);
+        let outer_sq = (2 * (radius + elev.spread)).pow(2);
+        let inverse_range = 1.0 / (outer_sq - inner_sq) as f32;
+        let strength = f32::from(elev.max_alpha);
+        for band in bands {
+            let vis = band.intersect(outer).intersect(s.clip);
+            for y in vis.y0..vis.y1 {
+                let dy = (2 * (core.y0 - y) - 1).max(2 * (y - core.y1) + 1).max(0);
+                for x in vis.x0..vis.x1 {
+                    let dx = (2 * (core.x0 - x) - 1).max(2 * (x - core.x1) + 1).max(0);
+                    let distance_sq = dx * dx + dy * dy;
+                    if distance_sq < outer_sq {
+                        let falloff = (outer_sq - distance_sq.max(inner_sq)) as f32 * inverse_range;
+                        let alpha = (falloff * falloff * strength + 0.5) as u8;
+                        let pixel = &mut s.px[(y * s.w + x) as usize];
+                        *pixel = Color::blend_over(*pixel, color, alpha);
+                    }
+                }
+            }
+        }
+    }
+
+    fn pattern(w: i32, h: i32) -> Surface {
+        let mut s = Surface::new(w, h, Color::hex(0));
+        for (i, p) in s.px.iter_mut().enumerate() {
+            *p = (i as u32).wrapping_mul(0x9e37_79b9) & 0xff_ffff;
+        }
+        s
+    }
+
+    #[test]
+    fn table_shadow_matches_reference_and_opaque_skip_is_invisible() {
+        let elevations = [
+            Elevation::SUBTLE,
+            Elevation::WINDOW_INACTIVE,
+            Elevation::WINDOW_ACTIVE,
+            Elevation::POPOVER,
+        ];
+        let rects = [
+            Rect::new(20, 30, 120, 80),
+            Rect::new(-15, -9, 60, 41),
+            Rect::new(70, 50, 23, 17),
+            Rect::new(5, 100, 180, 9),
+        ];
+        let clips = [
+            Rect::new(0, 0, 200, 160),
+            Rect::new(13, 21, 57, 101),
+            Rect::new(90, 0, 110, 77),
+        ];
+        for (i, elev) in elevations.into_iter().enumerate() {
+            for r in rects {
+                for clip in clips {
+                    for radius in [0, 6, 12, 40] {
+                        let color = Color::hex(0x10_2030 * i as u32);
+                        let mut expected = pattern(200, 160);
+                        let mut fast = pattern(200, 160);
+                        let mut skipped = pattern(200, 160);
+                        expected.clip = clip;
+                        fast.clip = clip;
+                        skipped.clip = clip;
+                        reference_shadow(&mut expected, r, radius, elev, color);
+                        fast.draw_shadow(r, radius, elev, color);
+                        assert!(expected.px == fast.px, "{elev:?} {r:?} {clip:?} {radius}");
+                        skipped.draw_shadow_under_opaque(r, radius, elev, color);
+                        let body = Color::hex(0x445566);
+                        expected.fill_rounded_rect(r, radius, body, 255);
+                        skipped.fill_rounded_rect(r, radius, body, 255);
+                        assert!(
+                            expected.px == skipped.px,
+                            "{elev:?} {r:?} {clip:?} {radius}"
+                        );
+                    }
+                }
+            }
+        }
+        assert!(pattern(1, 1).shadow_cache_bytes() == 0);
     }
 
     #[test]

@@ -360,7 +360,7 @@ impl Display {
         &mut self,
         canvas: &[u32],
         damage: Rect,
-        overlay: &mut dyn FnMut(&mut [u8], usize),
+        overlay: &mut dyn FnMut(&mut [u32], usize),
     ) -> io::Result<u64> {
         let (w, h) = (self.width as i32, self.height as i32);
         let damage = damage.clip(w, h);
@@ -368,8 +368,8 @@ impl Display {
             PresentMode::Dirty => {
                 let pitch = self.pitch;
                 let b = &mut self.bufs[0];
-                let bytes = copy_rect(canvas, w as usize, b.map.as_mut_slice(), pitch, damage);
-                overlay(b.map.as_mut_slice(), pitch);
+                let bytes = copy_rect(canvas, w as usize, b.map.as_mut_words(), pitch / 4, damage);
+                overlay(b.map.as_mut_words(), pitch / 4);
                 let mut clip = ClipRect {
                     x1: damage.x0 as u16,
                     y1: damage.y0 as u16,
@@ -396,11 +396,11 @@ impl Display {
                 let bytes = copy_rect(
                     canvas,
                     w as usize,
-                    self.bufs[back].map.as_mut_slice(),
-                    pitch,
+                    self.bufs[back].map.as_mut_words(),
+                    pitch / 4,
                     region,
                 );
-                overlay(self.bufs[back].map.as_mut_slice(), pitch);
+                overlay(self.bufs[back].map.as_mut_words(), pitch / 4);
                 let mut pf = PageFlip {
                     crtc_id: self.crtc_id,
                     fb_id: self.bufs[back].fb_id,
@@ -445,21 +445,25 @@ impl Display {
 }
 
 /// Copy `r` from a XRGB canvas (stride = `cw` pixels) to a buffer with byte pitch `pitch`. Returns bytes copied.
-pub fn copy_rect(canvas: &[u32], cw: usize, dst: &mut [u8], pitch: usize, r: Rect) -> u64 {
+/// Copy the damaged rows of the XRGB8888 canvas into a scanout buffer whose
+/// rows are `stride` words apart. Returns the number of bytes copied.
+pub fn copy_rect(canvas: &[u32], cw: usize, dst: &mut [u32], stride: usize, r: Rect) -> u64 {
     if r.is_empty() {
         return 0;
     }
     let (x0, x1) = (r.x0 as usize, r.x1 as usize);
-    let mut n = 0u64;
     for y in r.y0 as usize..r.y1 as usize {
         let src = &canvas[y * cw + x0..y * cw + x1];
-        let d = &mut dst[y * pitch + x0 * 4..y * pitch + x1 * 4];
-        for (px, o) in src.iter().zip(d.chunks_exact_mut(4)) {
-            o.copy_from_slice(&px.to_le_bytes());
+        let d = &mut dst[y * stride + x0..y * stride + x1];
+        if cfg!(target_endian = "little") {
+            d.copy_from_slice(src);
+        } else {
+            for (o, px) in d.iter_mut().zip(src) {
+                *o = px.to_le();
+            }
         }
-        n += ((x1 - x0) * 4) as u64;
     }
-    n
+    ((x1 - x0) * (r.y1 - r.y0) as usize * size_of::<u32>()) as u64
 }
 
 #[cfg(test)]
@@ -519,10 +523,12 @@ mod tests {
     fn copy_rect_copies_only_the_damage() {
         let cw = 4usize;
         let canvas: Vec<u32> = (0..16).collect();
-        let mut dst = vec![0xAAu8; 4 * 4 * 4];
-        let n = copy_rect(&canvas, cw, &mut dst, 16, Rect::new(1, 1, 2, 2));
+        let mut dst = vec![0xAAAA_AAAAu32; 4 * 4];
+        let n = copy_rect(&canvas, cw, &mut dst, 4, Rect::new(1, 1, 2, 2));
         assert_eq!(n, 16);
-        assert_eq!(dst[0], 0xAA); // outside damage untouched
-        assert_eq!(&dst[16 + 4..16 + 8], &5u32.to_le_bytes());
+        assert_eq!(dst[0], 0xAAAA_AAAA); // outside damage untouched
+        assert_eq!(dst[4 + 1].to_le_bytes(), 5u32.to_le_bytes());
+        assert_eq!(dst[2 * 4 + 2], 10);
+        assert_eq!(dst[3 * 4 + 3], 0xAAAA_AAAA);
     }
 }

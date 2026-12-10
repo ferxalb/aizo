@@ -1,0 +1,16 @@
+{"accel":"native","variant":"surface_draw_wallpaper","retained_bytes":787156,"mean_us_per_600x366":95.84,"draws":640}
+{"accel":"native","variant":"indexed_zip","retained_bytes":787156,"mean_us_per_600x366":93.73,"draws":640}
+{"accel":"native","variant":"indexed_unrolled8","retained_bytes":787156,"mean_us_per_600x366":204.75,"draws":640}
+{"accel":"native","variant":"row_runs","retained_bytes":467670,"mean_us_per_600x366":398.43,"draws":640}
+{"accel":"native","variant":"full_xrgb_copy","retained_bytes":3145728,"mean_us_per_600x366":82.06,"draws":640}
+{"accel":"native","variant":"tiles_512k_lru_plus_indices","retained_bytes":1310720,"mean_us_per_600x366":277.58,"draws":640}
+{"accel":"native","variant":"tiles_512k_lru_plus_indices","tile_misses":51600,"tile_lookups":51792}
+{"accel":"native","runs_per_row_mean":120.8}
+{"accel":"qemu-user-tcg","variant":"surface_draw_wallpaper","retained_bytes":787156,"mean_us_per_600x366":827.51,"draws":640}
+{"accel":"qemu-user-tcg","variant":"indexed_zip","retained_bytes":787156,"mean_us_per_600x366":1016.12,"draws":640}
+{"accel":"qemu-user-tcg","variant":"indexed_unrolled8","retained_bytes":787156,"mean_us_per_600x366":951.02,"draws":640}
+{"accel":"qemu-user-tcg","variant":"row_runs","retained_bytes":467670,"mean_us_per_600x366":819.54,"draws":640}
+{"accel":"qemu-user-tcg","variant":"full_xrgb_copy","retained_bytes":3145728,"mean_us_per_600x366":282.39,"draws":640}
+{"accel":"qemu-user-tcg","variant":"tiles_512k_lru_plus_indices","retained_bytes":1310720,"mean_us_per_600x366":1590.04,"draws":640}
+{"accel":"qemu-user-tcg","variant":"tiles_512k_lru_plus_indices","tile_misses":51600,"tile_lookups":51792}
+{"accel":"qemu-user-tcg","runs_per_row_mean":120.8}

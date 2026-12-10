@@ -1,0 +1,52 @@
+{
+ "accel": "tcg",
+ "rounds": 30,
+ "preliminary": false,
+ "host": "Linux-6.18.44-fc-v1478-x86_64-with-glibc2.39",
+ "cpu_count": 4,
+ "cpu_model": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+ "qemu": "QEMU emulator version 8.2.2 (Debian 1:8.2.2+ds-0ubuntu1.20)",
+ "idle_s": 8,
+ "phase_s": 6,
+ "legacy_terminal": false,
+ "res": "1024x768",
+ "kinds": [
+  "idle",
+  "active"
+ ],
+ "guest_vcpus": 1,
+ "loadavg_start": [
+  0.3525390625,
+  0.60107421875,
+  0.626953125
+ ],
+ "variants": {
+  "m003": {
+   "dir": "/home/user/wt/pairs/m003",
+   "sha256": {
+    "bzImage-min": "dcb4def06f196c43d8335c6e848dd694a27056b7a0368550f384335bf5b374f3",
+    "initramfs-min.cpio.zst": "2d83de7be1c0526cecf35a4f2fb101ae045a5010a7ec73a0e2071b6adffe7c97",
+    "initramfs-gfx-overlay.cpio.zst": "f6d111e1b08e4219185752f50d4ad48accf86c7108528e349d5160ddd95181ea",
+    "initramfs-gfx.cpio.zst": "71c0c73d18b6cbd26666ae9a920f411dc9709e713b51dccfff0ca7ec8be60b79"
+   }
+  },
+  "m004": {
+   "dir": "/home/user/wt/pairs/m004",
+   "sha256": {
+    "bzImage-min": "dcb4def06f196c43d8335c6e848dd694a27056b7a0368550f384335bf5b374f3",
+    "initramfs-min.cpio.zst": "2d83de7be1c0526cecf35a4f2fb101ae045a5010a7ec73a0e2071b6adffe7c97",
+    "initramfs-gfx-overlay.cpio.zst": "05fd7be45a1d3e6d1d46a7f25fe32f90582a0171142c14eaa66fc22eaab0c932",
+    "initramfs-gfx.cpio.zst": "5717ad7262c9e251d1d8750c5d343b57038fc3e7f87e0f5f4512db6493d1f838"
+   }
+  },
+  "m004.1": {
+   "dir": "/home/user/wt/pairs/m004.1",
+   "sha256": {
+    "bzImage-min": "dcb4def06f196c43d8335c6e848dd694a27056b7a0368550f384335bf5b374f3",
+    "initramfs-min.cpio.zst": "2d83de7be1c0526cecf35a4f2fb101ae045a5010a7ec73a0e2071b6adffe7c97",
+    "initramfs-gfx-overlay.cpio.zst": "6fd879281a0acab061fb755cf17433afa1f473b3b0c3096e84b6bb0603541e51",
+    "initramfs-gfx.cpio.zst": "c5e7b8f6a9c4ecc462c62ecf2254cad2ea5f7a3edeba9948d8fadea5f9d5790f"
+   }
+  }
+ }
+}

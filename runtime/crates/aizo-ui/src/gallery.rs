@@ -27,6 +27,8 @@ pub struct GalleryState {
     pub rect_theme_dark: Rect,
     pub rect_theme_light: Rect,
     pub rect_blur_toggle: Rect,
+    /// Solid, Thin, Regular and Thick material cards from the last layout.
+    pub rect_material_cards: [Rect; 4],
     pub rect_btn_primary: Rect,
     pub rect_btn_secondary: Rect,
     pub rect_btn_icon: Rect,
@@ -50,6 +52,7 @@ impl Default for GalleryState {
             rect_theme_dark: Rect::default(),
             rect_theme_light: Rect::default(),
             rect_blur_toggle: Rect::default(),
+            rect_material_cards: [Rect::default(); 4],
             rect_btn_primary: Rect::default(),
             rect_btn_secondary: Rect::default(),
             rect_btn_icon: Rect::default(),
@@ -493,6 +496,7 @@ impl GalleryState {
                 cell
             }
         });
+        self.rect_material_cards = cards;
         let backdrop = mat_band.intersect(ctx.surf.clip);
         ctx.materials.capture_backdrop(ctx.surf, backdrop);
         for (i, (_, depth)) in mat_specs.iter().enumerate() {
@@ -501,7 +505,7 @@ impl GalleryState {
                 ctx.surf,
                 card_r,
                 Radius::MD,
-                depth.tinted(c.surface, 147),
+                depth.for_theme(ctx.theme),
                 backdrop,
             );
         }

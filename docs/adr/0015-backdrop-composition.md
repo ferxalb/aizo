@@ -19,3 +19,8 @@ The desktop keeps the direct software compositor, existing color space, UI fonts
 ## Trade-offs
 
 Bounding rectangle closure can redraw unaffected pixels between two damaged areas, especially when the launcher joins the full-width panel dependency. Cache hits still compare downsampled input. The deadline applies to a filter miss and has checkpoint granularity. Frame timing also includes capture, tint blending, text, and scanout. See the M004 composition report for the measured cost and open work.
+
+
+## Follow-up
+
+ADR 0016 (M004.1) adds exact fast paths, occlusion and local panel repaint within this model, and per-depth material opacity. It keeps the per-filter admission and declines a shared per-frame budget. The bounding-rectangle trade-off above is reduced by occlusion culling and the local panel repaint.

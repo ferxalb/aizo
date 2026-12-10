@@ -3,10 +3,11 @@
 //! (only while Diagnostics is visible), or a DRM event arrives. Zero timers run while idle.
 //! Kernel cmdline:
 //!   aizo.mode=WxH   aizo.present=flip|dirty   aizo.blur=0|1   aizo.theme=dark|light
-//!   aizo.shell.metrics=N
+//!   aizo.shell.metrics=N   aizo.shell.replay=0|1 (profiling: replay workloads without DRM)
 mod draw;
 mod drm;
 mod input;
+mod replay;
 mod sys;
 mod ui;
 
@@ -268,6 +269,22 @@ fn main() {
     if maybe_render_preview() {
         return;
     }
+    let mut args = std::env::args().skip(1);
+    if args.next().as_deref() == Some("--replay") {
+        let blur = args.next().as_deref() != Some("0");
+        let repeats = args.next().and_then(|v| v.parse().ok()).unwrap_or(1);
+        replay::run(blur, repeats);
+        return;
+    }
+    // Profiling boot: replay the benchmark drags in the guest instead of
+    // driving the display, print the results, then stay idle.
+    if let Some(blur) = cmdline_arg("aizo.shell.replay") {
+        replay::run(blur != "0", 3);
+        marker("replay done");
+        loop {
+            std::thread::sleep(Duration::from_secs(3600));
+        }
+    }
 
     let want = cmdline_arg("aizo.mode").and_then(|m| {
         let (w, h) = m.split_once('x')?;
@@ -519,7 +536,7 @@ fn main() {
             ui.stats_requested = false;
             let (cpu_busy, cpu_total) = guest_cpu();
             let line = format!(
-                "{} guest_cpu_busy={cpu_busy} guest_cpu_total={cpu_total} wakeups={wakeups} page_flips={} bytes_copied={} full_frame_bytes={} blur={} blur_hits={} blur_misses={} blur_fallbacks={} last_blur_us={} compose_us={} present_us={} composed_pixels={} drag_cache_peak_bytes={} blur_cache_bytes={} blur_scratch_bytes={} wallpaper_cache_bytes={} blur_buffer_allocations={} sampled_pixels={} filtered_texels={} glyph_hits={} glyph_misses={} glyph_cache_bytes={} {}",
+                "{} guest_cpu_busy={cpu_busy} guest_cpu_total={cpu_total} wakeups={wakeups} page_flips={} bytes_copied={} full_frame_bytes={} blur={} blur_hits={} blur_misses={} blur_fallbacks={} blur_reduced_4x={} last_blur_us={} compose_us={} present_us={} composed_pixels={} drag_cache_peak_bytes={} blur_cache_bytes={} blur_scratch_bytes={} wallpaper_cache_bytes={} blur_buffer_allocations={} sampled_pixels={} filtered_texels={} glyph_hits={} glyph_misses={} glyph_cache_bytes={} {}",
                 timing.summary(),
                 disp.flips,
                 disp.bytes_copied,
@@ -528,6 +545,7 @@ fn main() {
                 mats.blur_hits,
                 mats.blur_misses,
                 mats.blur_fallbacks,
+                mats.reduced_4x,
                 mats.last_blur_us,
                 timing.compose_us,
                 timing.present_us,

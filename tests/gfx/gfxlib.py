@@ -72,11 +72,13 @@ class Guest:
     def btn(self, down):
         self.qmp("input-send-event", events=[{"type": "btn", "data": {"button": "left", "down": down}}])
     def key(self, *keys):
-        self.qmp("send-key", keys=[{"type": "qcode", "data": k} for k in keys], **{"hold-time": 60})
+        r = self.qmp("send-key", keys=[{"type": "qcode", "data": k} for k in keys], **{"hold-time": 60})
+        if "error" in r:  # an unknown qcode must not silently drop a keystroke
+            raise RuntimeError(f"send-key {keys}: {r['error']}")
     def typ(self, s):
+        keys = {" ": ("spc",), "-": ("minus",), ".": ("dot",), "/": ("slash",), "|": ("shift", "backslash")}
         for ch in s:
-            q = {" ": "spc", "-": "minus", ".": "dot", "/": "slash"}.get(ch, ch)
-            self.key(q); time.sleep(0.12)
+            self.key(*keys.get(ch, (ch,))); time.sleep(0.12)
 
     def shutdown_wait(self, timeout=60):
         try: self.proc.wait(timeout=timeout); return True

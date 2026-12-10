@@ -40,7 +40,7 @@ Predominantly monochromatic with blue reserved for selection, focus, and primary
 - The shell expands damage to cover the filter support and rebuilds that region before sampling. Overlapping Gallery cards and desktop chrome use fresh shared captures. Screen and layer edges extend the last source texel.
 - Blur falls back to tint when disabled with `aizo.blur=0` or when the workload exceeds policy limits. The material engine admits work against its budget and aborts late filtering at checkpoints. Rendering remains event-driven.
 
-[Composition ADR](adr/0015-backdrop-composition.md) · [M004 report](m004-composition-report.md)
+[Composition ADR](adr/0015-backdrop-composition.md) · [M004 report](m004-composition-report.md) · [ADR 0016](adr/0016-composition-performance.md) · [M004.1 report](m004.1-composition-report.md)
 
 ## 5. Previews & Testing
 

@@ -1,7 +1,7 @@
 # AiZO OS
 
 Experimental, lightweight, graphical, **agentic** operating system — Enosis Labs.
-Status: **Pre-alpha systems research, Milestone 004**. AiZO is a bootable Linux prototype with a native desktop and software compositor. See the milestone report for verification and open items. [M004 composition report](docs/m004-composition-report.md)
+Status: **Pre-alpha systems research, Milestone 004.1**. AiZO is a bootable Linux prototype with a native desktop and software compositor. See the milestone report for verification and open items. [M004.1 composition report](docs/m004.1-composition-report.md)
 
 ## What exists
 
@@ -18,6 +18,7 @@ Status: **Pre-alpha systems research, Milestone 004**. AiZO is a bootable Linux 
 ## Results
 - **Headless (M001, TCG, n=30):** [`docs/milestone-001-report.md`](docs/milestone-001-report.md) · [`benchmarks/results/SUMMARY.md`](benchmarks/results/SUMMARY.md) — 3.9 MiB kernel + 1.05 MiB initramfs, ~2.1 s emulated ready, 18 MiB guest idle memory, 30/30 boots, KUnit 25 suites clean.
 - **Native Composition (M004, matched TCG, two active runs per version, preliminary):** file browsing improved from 11.20 to 9.81 ms mean frame time, and idle shell RSS fell from 10,276 to 8,126 KiB. Render stress rose from 13.79 to 15.35 ms. [Report](docs/m004-composition-report.md) · [Benchmarks](benchmarks/results/m004-tcg-matched/README.md) · [Guest screenshots](docs/screenshots/m004/)
+- **Composition Performance (M004.1, matched TCG, 8 interleaved rounds, preliminary):** render stress fell from 17.23 to 10.83 ms mean frame time and from 25.02 to 16.81 ms p95 with blur on (matched M003 on the same host: 18.50 / 26.77 ms). Idle stayed at zero rendered frames with M004's RSS savings, and Thin, Regular and Thick are now perceptually distinct in both appearances. [Report](docs/m004.1-composition-report.md) · [Benchmarks](benchmarks/results/m004.1-tcg-matched/README.md) · [Guest screenshots](docs/screenshots/m004.1/)
 - **Native UI Kit & Desktop (M003, TCG, n=5 preliminary):** [`docs/m003-ui-kit-report.md`](docs/m003-ui-kit-report.md) · [`docs/ui-kit.md`](docs/ui-kit.md) · [`docs/screenshots/m003/`](docs/screenshots/m003/) — `821 KiB` static musl `aizo-shell`, `1.11 MiB` gfx overlay (with OpenMono + Inter fonts), `1 [1–1]` idle wakeup / 8 s, ~39 MiB guest memory used, `22.4 ms` (`blur-on`) vs `19.4 ms` (`blur-off`) `window_move` frame mean under TCG.
 
 ## Quick start (Linux x86-64 or macOS Intel host)
