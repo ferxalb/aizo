@@ -1,15 +1,23 @@
-# Graphics foundation (Milestone 001 scope: smoke test only)
+# AiZO Graphics & Typography (`graphics/`)
 
-**Verified (TCG, QEMU 8.2.2):** guest kernel binds `virtio_gpudrmfb` (DRM/KMS + fbdev emulation, 1280x800 XRGB8888); the
-guest agent draws four colour bands into `/dev/fb0`; the host asks QEMU (QMP `screendump`) for the scanout and verifies the
-pixels (`make test-gfx`, code: `aizo-guest-agent/src/gfx.rs`, `aizo-cli/src/gfx.rs`). Nothing is mocked on the host.
+AiZO OS uses **Profile A** (ADR 0012, ADR 0014): a native Rust desktop shell (`aizo-shell`) built on **`aizo-ui`** running directly over Linux KMS/DRM dumb buffers and `evdev` input — with zero C++/Mesa/Chromium/WebView dependencies and an untouched headless profile.
 
-Findings worth keeping:
-* With `CONFIG_VT=n` (no fbcon) **nothing performs the initial modeset**: QEMU saw a placeholder 640x480 surface and no
-  `set_scanout` until userspace issued `FBIOPUT_VSCREENINFO` with `FB_ACTIVATE_FORCE` (an identical mode is otherwise a no-op).
-  A real compositor does its own KMS modeset, so this only affects the smoke test.
-* virtio-gpu `-display none` still supports QMP `screendump`; no display backend is required (CI-friendly).
-* Software rendering only: no `/dev/dri` render node or virgl on this host; 3D acceleration, a compositor and Wayland are deferred.
+## Bundled Fonts (`graphics/fonts/`)
 
-Next (not done): DRM dumb-buffer client (`/dev/dri/card0`) instead of fbdev; a minimal Wayland compositor (e.g. cage/weston
-with pixman renderer) in the rootfs; virtio-input event delivery test; HVF display backend (cocoa/`-display none` + VNC) on macOS.
+| Family | Variants | Upstream | License | Usage |
+|---|---|---|---|---|
+| **OpenMono** | `Regular`, `SemiBold` | Anomaly `v1.001` | SIL OFL 1.1 (`OpenMono-OFL.txt`) | Primary system chrome, menus, window titles, console, diagnostics |
+| **Inter** | `Regular`, `SemiBold` | rsms `v4.1` | SIL OFL 1.1 (`Inter-OFL.txt`) | Headings and proportional long-form text |
+
+Fonts and license notices are installed into `/usr/share/fonts/aizo/` exclusively inside the graphics overlay (`scripts/initramfs-gfx.sh` → `artifacts/initramfs-gfx-overlay.cpio.zst`). The headless `initramfs-min.cpio.zst` does not include graphics binaries or fonts.
+
+## Kernel Cmdline Options (`aizo-shell`)
+- `aizo.mode=WxH` — explicit DRM display mode (defaults to connector preferred mode)
+- `aizo.present=flip|dirty` — double-buffered page flip with buffer-age damage union (`flip`, default) or single-buffer `DIRTYFB` (`dirty`)
+- `aizo.blur=0|1` — enable (`1`, default) or disable (`0`) optional downsampled backdrop blur on desktop chrome
+- `aizo.theme=dark|light` — initial appearance (`dark`, default)
+
+## Validation & Reports
+- Real QEMU QMP scanout & input tests: `tests/gfx/test_desktop.py` (screenshots in `docs/screenshots/m003/`)
+- Benchmarks (`blur-on` vs `blur-off`, resolutions, present modes): `benchmarks/scripts/gfx_bench.py`
+- Documentation: `docs/ui-kit.md`, `docs/adr/0012-graphics-reference-architecture.md`, `docs/adr/0014-native-ui-kit.md`, `docs/m003-ui-kit-report.md`

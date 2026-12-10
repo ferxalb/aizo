@@ -1,0 +1,518 @@
+//! Software rasterizer (`Surface`, XRGB8888) with clipping, antialiased rounded geometry,
+//! borders, circles, lines, restrained drop shadows, and zero per-frame allocations.
+
+use crate::geom::Rect;
+use crate::tokens::{Color, Elevation, Theme};
+
+/// 32-bit XRGB8888 pixel surface with an active clip rectangle and cached wallpaper backdrop.
+pub struct Surface {
+    pub w: i32,
+    pub h: i32,
+    pub px: Vec<u32>,
+    pub clip: Rect,
+    wallpaper_cache: Vec<u32>,
+    wallpaper_mode: Option<crate::tokens::ThemeMode>,
+}
+
+impl Surface {
+    pub fn new(w: i32, h: i32, clear: Color) -> Self {
+        Self {
+            w,
+            h,
+            px: vec![clear.0; (w.max(0) * h.max(0)) as usize],
+            clip: Rect::new(0, 0, w, h),
+            wallpaper_cache: Vec::new(),
+            wallpaper_mode: None,
+        }
+    }
+
+    pub fn bounds(&self) -> Rect {
+        Rect::new(0, 0, self.w, self.h)
+    }
+
+    pub fn with_clip<F: FnOnce(&mut Self)>(&mut self, r: Rect, f: F) {
+        let prev = self.clip;
+        self.clip = prev.intersect(r).clip(self.w, self.h);
+        if !self.clip.is_empty() {
+            f(self);
+        }
+        self.clip = prev;
+    }
+
+    #[inline]
+    pub fn blend_pixel(&mut self, x: i32, y: i32, color: Color, alpha: u8) {
+        if alpha == 0 || !self.clip.contains(x, y) {
+            return;
+        }
+        let idx = (y * self.w + x) as usize;
+        if alpha == 255 {
+            self.px[idx] = color.0;
+        } else {
+            self.px[idx] = Color::blend_over(self.px[idx], color, alpha);
+        }
+    }
+
+    pub fn fill_rect(&mut self, r: Rect, c: Color) {
+        let r = r.intersect(self.clip);
+        if r.is_empty() {
+            return;
+        }
+        for y in r.y0..r.y1 {
+            let o = (y * self.w) as usize;
+            self.px[o + r.x0 as usize..o + r.x1 as usize].fill(c.0);
+        }
+    }
+
+    pub fn fill_rect_alpha(&mut self, r: Rect, c: Color, alpha: u8) {
+        if alpha == 0 {
+            return;
+        }
+        if alpha == 255 {
+            self.fill_rect(r, c);
+            return;
+        }
+        let r = r.intersect(self.clip);
+        if r.is_empty() {
+            return;
+        }
+        for y in r.y0..r.y1 {
+            let o = (y * self.w) as usize;
+            let row = &mut self.px[o + r.x0 as usize..o + r.x1 as usize];
+            for px in row.iter_mut() {
+                *px = Color::blend_over(*px, c, alpha);
+            }
+        }
+    }
+
+    pub fn stroke_rect(&mut self, r: Rect, c: Color) {
+        if r.is_empty() {
+            return;
+        }
+        self.fill_rect(Rect::from_edges(r.x0, r.y0, r.x1, r.y0 + 1), c);
+        self.fill_rect(Rect::from_edges(r.x0, r.y1 - 1, r.x1, r.y1), c);
+        self.fill_rect(Rect::from_edges(r.x0, r.y0, r.x0 + 1, r.y1), c);
+        self.fill_rect(Rect::from_edges(r.x1 - 1, r.y0, r.x1, r.y1), c);
+    }
+
+    /// Antialiased rounded rectangle fill (opaque or alpha-blended).
+    pub fn fill_rounded_rect(&mut self, r: Rect, radius: i32, c: Color, alpha: u8) {
+        if alpha == 0 || r.is_empty() {
+            return;
+        }
+        let vis = r.intersect(self.clip);
+        if vis.is_empty() {
+            return;
+        }
+        let rad = radius.max(0).min(r.width() / 2).min(r.height() / 2);
+        if rad <= 0 {
+            self.fill_rect_alpha(vis, c, alpha);
+            return;
+        }
+
+        // Fast-path interior horizontal band (no corner math needed).
+        let mid_y0 = (r.y0 + rad).max(vis.y0);
+        let mid_y1 = (r.y1 - rad).min(vis.y1);
+        if mid_y0 < mid_y1 {
+            self.fill_rect_alpha(Rect::from_edges(vis.x0, mid_y0, vis.x1, mid_y1), c, alpha);
+        }
+
+        let rf = rad as f32;
+        let cx_l = r.x0 as f32 + rf;
+        let cx_r = r.x1 as f32 - rf;
+        let cy_t = r.y0 as f32 + rf;
+        let cy_b = r.y1 as f32 - rf;
+
+        let draw_band = |surf: &mut Surface, y0: i32, y1: i32, cy: f32| {
+            let y0 = y0.max(vis.y0);
+            let y1 = y1.min(vis.y1);
+            if y0 >= y1 {
+                return;
+            }
+            for y in y0..y1 {
+                let dy = (y as f32 + 0.5) - cy;
+                // Inner unrounded span between corners
+                let span_x0 = (r.x0 + rad).max(vis.x0);
+                let span_x1 = (r.x1 - rad).min(vis.x1);
+                if span_x0 < span_x1 {
+                    let o = (y * surf.w) as usize;
+                    if alpha == 255 {
+                        surf.px[o + span_x0 as usize..o + span_x1 as usize].fill(c.0);
+                    } else {
+                        for px in &mut surf.px[o + span_x0 as usize..o + span_x1 as usize] {
+                            *px = Color::blend_over(*px, c, alpha);
+                        }
+                    }
+                }
+                // Left corner
+                let lx0 = r.x0.max(vis.x0);
+                let lx1 = (r.x0 + rad).min(vis.x1);
+                for x in lx0..lx1 {
+                    let dx = (x as f32 + 0.5) - cx_l;
+                    let dist = (dx * dx + dy * dy).sqrt() - rf;
+                    let cov = (0.5 - dist).clamp(0.0, 1.0);
+                    if cov > 0.0 {
+                        let a = ((cov * alpha as f32) + 0.5) as u8;
+                        surf.blend_pixel(x, y, c, a);
+                    }
+                }
+                // Right corner
+                let rx0 = (r.x1 - rad).max(vis.x0);
+                let rx1 = r.x1.min(vis.x1);
+                for x in rx0..rx1 {
+                    let dx = (x as f32 + 0.5) - cx_r;
+                    let dist = (dx * dx + dy * dy).sqrt() - rf;
+                    let cov = (0.5 - dist).clamp(0.0, 1.0);
+                    if cov > 0.0 {
+                        let a = ((cov * alpha as f32) + 0.5) as u8;
+                        surf.blend_pixel(x, y, c, a);
+                    }
+                }
+            }
+        };
+
+        draw_band(self, r.y0, r.y0 + rad, cy_t);
+        draw_band(self, r.y1 - rad, r.y1, cy_b);
+    }
+
+    /// Antialiased 1px rounded rectangle border.
+    pub fn stroke_rounded_rect(&mut self, r: Rect, radius: i32, c: Color, alpha: u8) {
+        if alpha == 0 || r.is_empty() {
+            return;
+        }
+        let vis = r.intersect(self.clip);
+        if vis.is_empty() {
+            return;
+        }
+        let rad = radius.max(0).min(r.width() / 2).min(r.height() / 2);
+        if rad <= 0 {
+            if alpha == 255 {
+                self.stroke_rect(r, c);
+            } else {
+                self.fill_rect_alpha(Rect::from_edges(r.x0, r.y0, r.x1, r.y0 + 1), c, alpha);
+                self.fill_rect_alpha(Rect::from_edges(r.x0, r.y1 - 1, r.x1, r.y1), c, alpha);
+                self.fill_rect_alpha(
+                    Rect::from_edges(r.x0, r.y0 + 1, r.x0 + 1, r.y1 - 1),
+                    c,
+                    alpha,
+                );
+                self.fill_rect_alpha(
+                    Rect::from_edges(r.x1 - 1, r.y0 + 1, r.x1, r.y1 - 1),
+                    c,
+                    alpha,
+                );
+            }
+            return;
+        }
+
+        // Straight edges
+        self.fill_rect_alpha(
+            Rect::from_edges(r.x0 + rad, r.y0, r.x1 - rad, r.y0 + 1),
+            c,
+            alpha,
+        );
+        self.fill_rect_alpha(
+            Rect::from_edges(r.x0 + rad, r.y1 - 1, r.x1 - rad, r.y1),
+            c,
+            alpha,
+        );
+        self.fill_rect_alpha(
+            Rect::from_edges(r.x0, r.y0 + rad, r.x0 + 1, r.y1 - rad),
+            c,
+            alpha,
+        );
+        self.fill_rect_alpha(
+            Rect::from_edges(r.x1 - 1, r.y0 + rad, r.x1, r.y1 - rad),
+            c,
+            alpha,
+        );
+
+        let rf = rad as f32;
+        let inner_r = (rf - 1.0).max(0.0);
+        let corners = [
+            (
+                r.x0,
+                r.x0 + rad,
+                r.y0,
+                r.y0 + rad,
+                r.x0 as f32 + rf,
+                r.y0 as f32 + rf,
+            ),
+            (
+                r.x1 - rad,
+                r.x1,
+                r.y0,
+                r.y0 + rad,
+                r.x1 as f32 - rf,
+                r.y0 as f32 + rf,
+            ),
+            (
+                r.x0,
+                r.x0 + rad,
+                r.y1 - rad,
+                r.y1,
+                r.x0 as f32 + rf,
+                r.y1 as f32 - rf,
+            ),
+            (
+                r.x1 - rad,
+                r.x1,
+                r.y1 - rad,
+                r.y1,
+                r.x1 as f32 - rf,
+                r.y1 as f32 - rf,
+            ),
+        ];
+
+        for (x0, x1, y0, y1, cx, cy) in corners {
+            let x0 = x0.max(vis.x0);
+            let x1 = x1.min(vis.x1);
+            let y0 = y0.max(vis.y0);
+            let y1 = y1.min(vis.y1);
+            for y in y0..y1 {
+                let dy = (y as f32 + 0.5) - cy;
+                for x in x0..x1 {
+                    let dx = (x as f32 + 0.5) - cx;
+                    let d = (dx * dx + dy * dy).sqrt();
+                    let outer = (0.5 - (d - rf)).clamp(0.0, 1.0);
+                    let inner = (0.5 - (d - inner_r)).clamp(0.0, 1.0);
+                    let cov = (outer - inner).clamp(0.0, 1.0);
+                    if cov > 0.0 {
+                        let a = ((cov * alpha as f32) + 0.5) as u8;
+                        self.blend_pixel(x, y, c, a);
+                    }
+                }
+            }
+        }
+    }
+
+    /// Antialiased filled circle.
+    pub fn fill_circle(&mut self, cx: f32, cy: f32, radius: f32, c: Color, alpha: u8) {
+        if alpha == 0 || radius <= 0.0 {
+            return;
+        }
+        let x0 = ((cx - radius - 1.0).floor() as i32).max(self.clip.x0);
+        let x1 = ((cx + radius + 1.0).ceil() as i32).min(self.clip.x1);
+        let y0 = ((cy - radius - 1.0).floor() as i32).max(self.clip.y0);
+        let y1 = ((cy + radius + 1.0).ceil() as i32).min(self.clip.y1);
+        for y in y0..y1 {
+            let dy = (y as f32 + 0.5) - cy;
+            for x in x0..x1 {
+                let dx = (x as f32 + 0.5) - cx;
+                let dist = (dx * dx + dy * dy).sqrt() - radius;
+                let cov = (0.5 - dist).clamp(0.0, 1.0);
+                if cov > 0.0 {
+                    let a = ((cov * alpha as f32) + 0.5) as u8;
+                    self.blend_pixel(x, y, c, a);
+                }
+            }
+        }
+    }
+
+    /// Antialiased stroked circle.
+    pub fn stroke_circle(
+        &mut self,
+        cx: f32,
+        cy: f32,
+        radius: f32,
+        stroke: f32,
+        c: Color,
+        alpha: u8,
+    ) {
+        if alpha == 0 || radius <= 0.0 {
+            return;
+        }
+        let half = stroke * 0.5;
+        let x0 = ((cx - radius - half - 1.0).floor() as i32).max(self.clip.x0);
+        let x1 = ((cx + radius + half + 1.0).ceil() as i32).min(self.clip.x1);
+        let y0 = ((cy - radius - half - 1.0).floor() as i32).max(self.clip.y0);
+        let y1 = ((cy + radius + half + 1.0).ceil() as i32).min(self.clip.y1);
+        for y in y0..y1 {
+            let dy = (y as f32 + 0.5) - cy;
+            for x in x0..x1 {
+                let dx = (x as f32 + 0.5) - cx;
+                let d = ((dx * dx + dy * dy).sqrt() - radius).abs() - half;
+                let cov = (0.5 - d).clamp(0.0, 1.0);
+                if cov > 0.0 {
+                    let a = ((cov * alpha as f32) + 0.5) as u8;
+                    self.blend_pixel(x, y, c, a);
+                }
+            }
+        }
+    }
+
+    /// Antialiased line segment with thickness `stroke`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn draw_line(
+        &mut self,
+        x0: f32,
+        y0: f32,
+        x1: f32,
+        y1: f32,
+        stroke: f32,
+        c: Color,
+        alpha: u8,
+    ) {
+        if alpha == 0 {
+            return;
+        }
+        let half = stroke * 0.5;
+        let pad = half + 1.5;
+        let bx0 = (x0.min(x1) - pad).floor() as i32;
+        let bx1 = (x0.max(x1) + pad).ceil() as i32;
+        let by0 = (y0.min(y1) - pad).floor() as i32;
+        let by1 = (y0.max(y1) + pad).ceil() as i32;
+        let rx0 = bx0.max(self.clip.x0);
+        let rx1 = bx1.min(self.clip.x1);
+        let ry0 = by0.max(self.clip.y0);
+        let ry1 = by1.min(self.clip.y1);
+        let vx = x1 - x0;
+        let vy = y1 - y0;
+        let len2 = vx * vx + vy * vy;
+        if len2 <= 1e-6 {
+            self.fill_circle(x0, y0, half, c, alpha);
+            return;
+        }
+        for y in ry0..ry1 {
+            let py = y as f32 + 0.5 - y0;
+            for x in rx0..rx1 {
+                let px = x as f32 + 0.5 - x0;
+                let t = ((px * vx + py * vy) / len2).clamp(0.0, 1.0);
+                let dx = px - t * vx;
+                let dy = py - t * vy;
+                let dist = (dx * dx + dy * dy).sqrt() - half;
+                let cov = (0.5 - dist).clamp(0.0, 1.0);
+                if cov > 0.0 {
+                    let a = ((cov * alpha as f32) + 0.5) as u8;
+                    self.blend_pixel(x, y, c, a);
+                }
+            }
+        }
+    }
+
+    /// Restrained layered drop shadow outside `r` (skips the opaque interior of `r` for speed).
+    pub fn draw_shadow(&mut self, r: Rect, radius: i32, elev: Elevation, color: Color) {
+        if elev.spread <= 0 || elev.max_alpha == 0 {
+            return;
+        }
+        // Only paint the 4 bands around the opaque interior of `r` (top, bottom, left, right).
+        let inner = r.inset(crate::geom::Insets::all(radius.min(8)));
+        let outer = Rect::from_edges(
+            r.x0 - elev.spread,
+            r.y0 - elev.spread / 2 + elev.offset_y,
+            r.x1 + elev.spread,
+            r.y1 + elev.spread + elev.offset_y,
+        );
+        let bands = [
+            Rect::from_edges(outer.x0, outer.y0, outer.x1, inner.y0), // top
+            Rect::from_edges(outer.x0, inner.y1, outer.x1, outer.y1), // bottom
+            Rect::from_edges(outer.x0, inner.y0, inner.x0, inner.y1), // left
+            Rect::from_edges(inner.x1, inner.y0, outer.x1, inner.y1), // right
+        ];
+        let layers = 3i32;
+        for band in bands {
+            let bclip = band.intersect(self.clip);
+            if bclip.is_empty() {
+                continue;
+            }
+            let prev = self.clip;
+            self.clip = bclip;
+            for i in (1..=layers).rev() {
+                let frac = i as f32 / layers as f32;
+                let expand = (elev.spread as f32 * frac).round() as i32;
+                let oy = (elev.offset_y as f32 * frac).round() as i32;
+                let sr = Rect::from_edges(
+                    r.x0 - expand,
+                    r.y0 - expand / 2 + oy,
+                    r.x1 + expand,
+                    r.y1 + expand + oy,
+                );
+                if !sr.overlaps(self.clip) {
+                    continue;
+                }
+                let inv = 1.0 - frac + 0.25;
+                let layer_alpha = ((elev.max_alpha as f32 / layers as f32) * inv * 0.72) as u8;
+                self.fill_rounded_rect(sr, radius + expand / 2, color, layer_alpha);
+            }
+            self.clip = prev;
+        }
+    }
+
+    /// Subtle monochromatic desktop backdrop with restrained geometric wave (zero green).
+    /// Pre-rendered once per theme mode into `wallpaper_cache` and blitted per scanline inside `self.clip`.
+    pub fn draw_wallpaper(&mut self, theme: &Theme) {
+        let vis = self.clip.clip(self.w, self.h);
+        if vis.is_empty() {
+            return;
+        }
+        let need = (self.w * self.h) as usize;
+        if self.wallpaper_mode != Some(theme.mode) || self.wallpaper_cache.len() != need {
+            self.wallpaper_cache.resize(need, theme.colors.canvas.0);
+            let base = theme.colors.canvas;
+            let tint = theme.colors.wallpaper_tint;
+            let wf = self.w.max(1) as f32;
+            let hf = self.h.max(1) as f32;
+            for y in 0..self.h {
+                let yn = y as f32 / hf;
+                let row_o = (y * self.w) as usize;
+                for x in 0..self.w {
+                    let xn = x as f32 / wf;
+                    let dx = xn - 0.68;
+                    let dy = yn - 0.34;
+                    let glow = (1.0 - (dx * dx * 1.6 + dy * dy * 2.2).sqrt()).clamp(0.0, 1.0);
+                    let wave = ((xn * 3.1 + yn * 1.4).sin() * 0.5 + 0.5) * 0.32;
+                    let t =
+                        ((glow * glow * 0.58 + wave * glow * 0.42) * 255.0).clamp(0.0, 180.0) as u8;
+                    self.wallpaper_cache[row_o + x as usize] = base.lerp(tint, t).0;
+                }
+            }
+            self.wallpaper_mode = Some(theme.mode);
+        }
+        let x0 = vis.x0 as usize;
+        let x1 = vis.x1 as usize;
+        for y in vis.y0 as usize..vis.y1 as usize {
+            let o = y * self.w as usize;
+            self.px[o + x0..o + x1].copy_from_slice(&self.wallpaper_cache[o + x0..o + x1]);
+        }
+    }
+
+    /// Encode this surface as binary PPM (P6) for host-side visual verification and tests.
+    pub fn to_ppm(&self) -> Vec<u8> {
+        let header = format!("P6\n{} {}\n255\n", self.w, self.h);
+        let mut out = Vec::with_capacity(header.len() + self.px.len() * 3);
+        out.extend_from_slice(header.as_bytes());
+        for &p in &self.px {
+            out.push(((p >> 16) & 0xFF) as u8);
+            out.push(((p >> 8) & 0xFF) as u8);
+            out.push((p & 0xFF) as u8);
+        }
+        out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rounded_rect_respects_clip_and_antialiases_corners() {
+        let mut s = Surface::new(40, 40, Color::hex(0x0C0C0E));
+        s.fill_rounded_rect(Rect::new(4, 4, 32, 32), 8, Color::hex(0x587CFF), 255);
+        // Outside corner remains canvas
+        assert_eq!(s.px[4 * 40 + 4], 0x0C0C0E);
+        // Center is accent
+        assert_eq!(s.px[20 * 40 + 20], 0x587CFF);
+    }
+
+    #[test]
+    fn shadow_only_paints_inside_clip() {
+        let mut s = Surface::new(64, 64, Color::hex(0x0C0C0E));
+        s.clip = Rect::new(0, 0, 10, 10);
+        s.draw_shadow(
+            Rect::new(20, 20, 24, 24),
+            8,
+            Elevation::WINDOW_ACTIVE,
+            Color::hex(0x000000),
+        );
+        assert_eq!(s.px[30 * 64 + 30], 0x0C0C0E);
+    }
+}

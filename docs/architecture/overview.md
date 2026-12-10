@@ -1,4 +1,4 @@
-# AiZO architecture overview (Milestone 001)
+# AiZO architecture overview (Milestones 001–003)
 
 ```
  host (macOS Intel / Linux / later Windows, Apple Silicon)
@@ -7,12 +7,15 @@
  │   config validation • accel resolution • lifecycle • QMP     │
  │        │ newline-JSON over virtio-serial (unix socket 0700)  │
  └────────┼─────────────────────────────────────────────────────┘
-          │  guest (Linux 6.18 LTS, -aizo-m001, initramfs only)
+          │  guest (Linux 6.18 LTS, -aizo-m001, initramfs + optional gfx overlay)
  ┌────────▼─────────────────────────────────────────────────────┐
  │ PID 1: BusyBox init (baseline)  |  aizo-init (Rust, selectable)│
- │   └─ aizo-guest-agent: readiness checks, Status, SpaceTest,   │
- │      GfxTest, Shutdown  (closed request enum, no exec)        │
- │ Spaces: cgroup v2 + mnt/pid/uts/ipc/net ns + bounded tmpfs    │
+ │   ├─ aizo-guest-agent: readiness, Status, SpaceTest, GfxTest │
+ │   ├─ aizo-pulse (gfx overlay): real /proc telemetry (1 Hz)   │
+ │   └─ aizo-shell (gfx overlay): KMS/DRM + evdev desktop       │
+ │        └─ aizo-ui (#![forbid(unsafe_code)]): tokens,         │
+ │           OpenMono/Inter typography, blur materials, widgets │
+ │ Spaces: cgroup v2 + mnt/pid/uts/ipc/net ns + bounded tmpfs   │
  └──────────────────────────────────────────────────────────────┘
 ```
 

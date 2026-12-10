@@ -1,24 +1,25 @@
 # AiZO OS
 
 Experimental, lightweight, graphical, **agentic** operating system — Enosis Labs.
-Status: **pre-alpha / systems research, Milestone 001** (kernel, runtime, validation). This is a bootable Linux
-prototype, *not* an agentic OS yet. See `docs/milestone-001-report.md` for exactly what is and is not verified.
+Status: **pre-alpha / systems research, Milestone 003** (kernel, runtime, native UI Kit & graphical desktop). This is a
+bootable Linux prototype, *not* an agentic OS yet. See `docs/m003-ui-kit-report.md`, `docs/m002-report.md`, and
+`docs/milestone-001-report.md` for exactly what is and is not verified.
 
 ## What exists
 
 | Layer | Content |
 |---|---|
 | Kernel | Upstream Linux **6.18.67 LTS** (PGP/sha256-verified), no downstream patches, AiZO config as layered fragments (`kernel/configs/`), `-aizo-m001` local version |
-| Userspace | Buildroot (BR2_EXTERNAL) musl + BusyBox initramfs, plus static Rust `aizo-init` (PID 1) and `aizo-guest-agent` |
+| Userspace | Buildroot (BR2_EXTERNAL) musl + BusyBox initramfs, static Rust `aizo-init` (PID 1), `aizo-guest-agent`, and `aizo-pulse` telemetry daemon |
+| UI Kit & Desktop | `#![forbid(unsafe_code)]` Rust **`aizo-ui`** framework (semantic Dark/Light tokens, OpenMono + Inter typography via `ab_glyph`, optional cached backdrop blur, reusable widgets, UI Kit Gallery) + **`aizo-shell`** direct KMS/DRM + evdev desktop (`Files`, `Console`, `Diagnostics`, `UI Kit Gallery`, `About`) shipped as a separate gfx overlay |
 | Runtime | Rust workspace `runtime/`: `aizo` CLI, QEMU orchestration, host/accel detection, protocol, telemetry, resource limits |
 | Isolation | AiZO *Space* prototype: cgroup v2 + namespaces + bounded tmpfs (container-grade, **not** VM isolation) |
-| Tests | Rust unit tests, boot / isolation / negative / graphics / kernel (config audit + KUnit) suites |
+| Tests | 57 Rust unit tests, boot / isolation / negative / graphics (QMP scanout pixel & input checks) / kernel (config audit + KUnit) suites |
 | Benchmarks | Raw JSONL measurements + aggregated reports in `benchmarks/results/` |
 
 ## Results
-See [`docs/milestone-001-report.md`](docs/milestone-001-report.md) (status by category, measurements, limitations, next steps) and
-[`benchmarks/results/SUMMARY.md`](benchmarks/results/SUMMARY.md). Headline (TCG emulation only): 3.9 MiB kernel + 1.05 MiB initramfs, boots to structured
-readiness in ~2.1 s emulated, 18 MiB guest memory in use at idle, 30/30 boots per configuration, 17/17 Space-lifecycle checks, KUnit 25 suites clean.
+- **Headless (M001, TCG, n=30):** [`docs/milestone-001-report.md`](docs/milestone-001-report.md) · [`benchmarks/results/SUMMARY.md`](benchmarks/results/SUMMARY.md) — 3.9 MiB kernel + 1.05 MiB initramfs, ~2.1 s emulated ready, 18 MiB guest idle memory, 30/30 boots, KUnit 25 suites clean.
+- **Native UI Kit & Desktop (M003, TCG, n=5 preliminary):** [`docs/m003-ui-kit-report.md`](docs/m003-ui-kit-report.md) · [`docs/ui-kit.md`](docs/ui-kit.md) · [`docs/screenshots/m003/`](docs/screenshots/m003/) — `821 KiB` static musl `aizo-shell`, `1.11 MiB` gfx overlay (with OpenMono + Inter fonts), `1 [1–1]` idle wakeup / 8 s, ~39 MiB guest memory used, `22.4 ms` (`blur-on`) vs `19.4 ms` (`blur-off`) `window_move` frame mean under TCG.
 
 ## Quick start (Linux x86-64 or macOS Intel host)
 

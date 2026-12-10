@@ -174,61 +174,7 @@ const MAP_DUMB: u64 = d(0xB3, std::mem::size_of::<MapDumb>());
 const SET_MASTER: u64 = ioc(0, b'd' as u64, 0x1E, 0);
 const PAGE_FLIP_EVENT: u32 = 1;
 
-/// Axis-aligned rectangle, half-open [x0,x1) x [y0,y1).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
-pub struct Rect {
-    pub x0: i32,
-    pub y0: i32,
-    pub x1: i32,
-    pub y1: i32,
-}
-
-impl Rect {
-    pub fn new(x: i32, y: i32, w: i32, h: i32) -> Self {
-        Self {
-            x0: x,
-            y0: y,
-            x1: x + w,
-            y1: y + h,
-        }
-    }
-    pub fn is_empty(&self) -> bool {
-        self.x1 <= self.x0 || self.y1 <= self.y0
-    }
-    pub fn union(self, o: Rect) -> Rect {
-        if self.is_empty() {
-            return o;
-        }
-        if o.is_empty() {
-            return self;
-        }
-        Rect {
-            x0: self.x0.min(o.x0),
-            y0: self.y0.min(o.y0),
-            x1: self.x1.max(o.x1),
-            y1: self.y1.max(o.y1),
-        }
-    }
-    pub fn clip(self, w: i32, h: i32) -> Rect {
-        Rect {
-            x0: self.x0.max(0),
-            y0: self.y0.max(0),
-            x1: self.x1.min(w),
-            y1: self.y1.min(h),
-        }
-    }
-    #[cfg(test)]
-    pub fn area(&self) -> u64 {
-        if self.is_empty() {
-            0
-        } else {
-            ((self.x1 - self.x0) as u64) * ((self.y1 - self.y0) as u64)
-        }
-    }
-    pub fn contains(&self, x: i32, y: i32) -> bool {
-        x >= self.x0 && x < self.x1 && y >= self.y0 && y < self.y1
-    }
-}
+pub use aizo_ui::Rect;
 
 struct Buf {
     fb_id: u32,

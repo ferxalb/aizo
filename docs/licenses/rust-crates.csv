@@ -1,10 +1,13 @@
 crate,version,license
+ab_glyph,0.2.32,Apache-2.0
+ab_glyph_rasterizer,0.1.10,Apache-2.0
 equivalent,1.0.3,Apache-2.0 OR MIT
 hashbrown,0.17.2,MIT OR Apache-2.0
 indexmap,2.14.2,Apache-2.0 OR MIT
 itoa,1.0.19,MIT OR Apache-2.0
 libc,0.2.191,MIT OR Apache-2.0
 memchr,2.8.4,Unlicense OR MIT
+owned_ttf_parser,0.25.1,Apache-2.0
 proc-macro2,1.0.107,MIT OR Apache-2.0
 quote,1.0.47,MIT OR Apache-2.0
 serde,1.0.230,MIT OR Apache-2.0
@@ -16,6 +19,7 @@ syn,3.0.10,MIT OR Apache-2.0
 toml,0.8.23,MIT OR Apache-2.0
 toml_datetime,0.6.11,MIT OR Apache-2.0
 toml_edit,0.22.27,MIT OR Apache-2.0
+ttf-parser,0.25.1,MIT OR Apache-2.0
 unicode-ident,1.0.27,(MIT OR Apache-2.0) AND Unicode-3.0
 winnow,0.7.15,MIT
 zmij,1.0.23,MIT

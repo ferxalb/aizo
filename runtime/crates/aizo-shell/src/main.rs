@@ -1,14 +1,16 @@
-//! aizo-shell: AiZO Shell, Profile A (direct KMS/DRM + evdev, software rendered, no compositor/toolkit dependencies).
-//! One process, one event loop: it sleeps in poll(2) until input, console output, a Pulse refresh tick (only while the
-//! Diagnostics window is open) or a DRM event arrives. No timers run while the desktop is idle.
-//! Kernel cmdline: aizo.mode=WxH  aizo.present=flip|dirty  aizo.shell.autotest=1 (emit extra markers)
+//! aizo-shell: AiZO Shell, Profile A (direct KMS/DRM + evdev, software rendered via `aizo-ui`).
+//! One process, one event loop: sleeps in poll(2) until input, console output, a Pulse refresh tick
+//! (only while Diagnostics is visible), or a DRM event arrives. Zero timers run while idle.
+//! Kernel cmdline:
+//!   aizo.mode=WxH   aizo.present=flip|dirty   aizo.blur=0|1   aizo.theme=dark|light
+//!   aizo.shell.metrics=N
 mod draw;
 mod drm;
-mod font;
 mod input;
 mod sys;
 mod ui;
 
+use aizo_ui::{BlurPolicy, FontEngine, MaterialEngine, Surface, ThemeMode};
 use drm::{Display, PresentMode, Rect};
 use std::time::{Duration, Instant};
 
@@ -25,7 +27,6 @@ fn cmdline_arg(key: &str) -> Option<String> {
         .find_map(|t| t.strip_prefix(&format!("{key}=")).map(str::to_string))
 }
 
-/// Collected per-frame and input->present timings (microseconds).
 #[derive(Default)]
 struct Timing {
     frame_us: Vec<u32>,
@@ -64,7 +65,6 @@ impl Timing {
     }
 }
 
-/// Cumulative guest CPU ticks (busy, total) from /proc/stat; benchmarks difference two markers to get utilisation per phase.
 fn guest_cpu() -> (u64, u64) {
     let st = std::fs::read_to_string("/proc/stat").unwrap_or_default();
     let v: Vec<u64> = st
@@ -82,7 +82,6 @@ fn guest_cpu() -> (u64, u64) {
     (busy, busy + v[3] + v[4] + v[7])
 }
 
-/// Guest-side resource snapshot used by the idle-metrics marker (independent of aizo-pulse).
 fn self_metrics() -> String {
     let st = std::fs::read_to_string("/proc/self/stat").unwrap_or_default();
     let ticks = st.rfind(')').and_then(|i| {
@@ -111,7 +110,6 @@ fn self_metrics() -> String {
             })
             .unwrap_or(0)
     };
-    // Pulse's own overhead, if it runs (pid from /run/aizo/pulse.pid): lets benchmarks cost Pulse without trusting its self-report.
     let ppid = pulse_pid();
     let pst = ppid
         .and_then(|p| std::fs::read_to_string(format!("/proc/{p}/stat")).ok())
@@ -152,7 +150,14 @@ fn marker(msg: &str) {
     println!("AIZO-SHELL {msg}");
 }
 
-fn write_state(ui: &ui::Ui, ready: bool, d: &Display, frames: u64, wakeups: u64) {
+fn write_state(
+    ui: &ui::Ui,
+    ready: bool,
+    d: &Display,
+    frames: u64,
+    wakeups: u64,
+    blur_enabled: bool,
+) {
     let v = ui.state_json(
         ready,
         frames,
@@ -160,6 +165,7 @@ fn write_state(ui: &ui::Ui, ready: bool, d: &Display, frames: u64, wakeups: u64)
         d.bytes_copied,
         d.full_frame_bytes,
         wakeups,
+        blur_enabled,
     );
     let _ = std::fs::create_dir_all("/run/aizo");
     let tmp = "/run/aizo/shell.json.tmp";
@@ -176,7 +182,80 @@ fn pulse_pid() -> Option<i32> {
         .ok()
 }
 
+/// Optional host-side headless desktop preview generator:
+/// `aizo-shell --render-preview <out_dir>` renders real 1024x768 PPM frames using the exact shell UI.
+fn maybe_render_preview() -> bool {
+    let mut args = std::env::args().skip(1);
+    if args.next().as_deref() != Some("--render-preview") {
+        return false;
+    }
+    let out_dir = args
+        .next()
+        .unwrap_or_else(|| "/tmp/aizo-shell-preview".into());
+    let _ = std::fs::create_dir_all(&out_dir);
+    let (w, h) = (1024, 768);
+    let mut fonts = FontEngine::load_system();
+    let mut mats = MaterialEngine::new(BlurPolicy::default());
+    let facts = ui::Facts {
+        kernel: "6.18.67-aizo-m001".into(),
+        arch: "x86_64".into(),
+        res: (w, h),
+        mode_name: "1024x768".into(),
+        present: "flip".into(),
+    };
+    let mut ui = ui::Ui::new(w, h, facts, -1, ThemeMode::Dark, true);
+    ui.boot_secs = Some(2.91);
+    ui.set_pulse(Some(serde_json::json!({
+        "runtime_state": "running",
+        "mem_used_kb": 30720,
+        "mem_total_kb": 241664,
+        "cpu_pct": 1.8,
+        "procs": 36,
+        "spaces_active": 0,
+        "pulse": { "rss_kb": 460, "cpu_pct_lifetime": 0.42 }
+    })));
+    let mut surf = Surface::new(w, h, ui.theme.colors.canvas);
+
+    let save = |name: &str, surf: &Surface| {
+        let p = format!("{out_dir}/{name}.ppm");
+        std::fs::write(&p, surf.to_ppm()).expect("write preview ppm");
+        println!("preview: {p}");
+    };
+
+    // 1. Desktop Ready
+    ui.render(&mut surf, &mut fonts, &mut mats);
+    save("desktop-01-ready", &surf);
+
+    // 2. Launcher Open
+    ui.toggle_launcher(true);
+    ui.render(&mut surf, &mut fonts, &mut mats);
+    save("desktop-02-launcher", &surf);
+    ui.toggle_launcher(false);
+
+    // 3. Multi-window: Console + Files + Diagnostics
+    ui.open(ui::Kind::Console);
+    ui.note("$ uname -sr".into());
+    ui.note("Linux 6.18.67-aizo-m001".into());
+    ui.open(ui::Kind::Diag);
+    ui.open(ui::Kind::Files);
+    ui.damage = Rect::new(0, 0, w, h);
+    ui.render(&mut surf, &mut fonts, &mut mats);
+    save("desktop-03-apps", &surf);
+
+    // 4. UI Kit Gallery window inside desktop
+    ui.open(ui::Kind::Gallery);
+    ui.damage = Rect::new(0, 0, w, h);
+    ui.render(&mut surf, &mut fonts, &mut mats);
+    save("desktop-04-gallery", &surf);
+
+    true
+}
+
 fn main() {
+    if maybe_render_preview() {
+        return;
+    }
+
     let want = cmdline_arg("aizo.mode").and_then(|m| {
         let (w, h) = m.split_once('x')?;
         Some((w.parse().ok()?, h.parse().ok()?))
@@ -185,7 +264,15 @@ fn main() {
         Some("dirty") => PresentMode::Dirty,
         _ => PresentMode::Flip,
     };
-    // virtio-gpu probes asynchronously relative to PID 1 start; retry briefly instead of failing the desktop.
+    let blur_enabled = !matches!(
+        cmdline_arg("aizo.blur").as_deref(),
+        Some("0" | "off" | "false")
+    );
+    let theme_mode = match cmdline_arg("aizo.theme").as_deref() {
+        Some("light") => ThemeMode::Light,
+        _ => ThemeMode::Dark,
+    };
+
     let mut disp = None;
     for _ in 0..50 {
         match Display::open(want, present) {
@@ -223,8 +310,13 @@ fn main() {
         mode_name: disp.mode_name.clone(),
         present: format!("{:?}", disp.mode).to_lowercase(),
     };
-    let mut ui = ui::Ui::new(w, h, facts, wake_w);
-    let mut canvas = draw::Canvas::new(w, h);
+    let mut ui = ui::Ui::new(w, h, facts, wake_w, theme_mode, blur_enabled);
+    let mut fonts = FontEngine::load_system();
+    let mut mats = MaterialEngine::new(BlurPolicy {
+        enabled: blur_enabled,
+        ..Default::default()
+    });
+    let mut surf = Surface::new(w, h, ui.theme.colors.canvas);
     let mut cursor = Rect::new(w / 2, h / 2, draw::CURSOR_W, draw::CURSOR_H);
     let mut frames = 0u64;
     let mut wakeups = 0u64;
@@ -233,7 +325,9 @@ fn main() {
     let mut timing = Timing::default();
     let present_now = |ui: &mut ui::Ui,
                        disp: &mut Display,
-                       canvas: &mut draw::Canvas,
+                       surf: &mut Surface,
+                       fonts: &mut FontEngine,
+                       mats: &mut MaterialEngine,
                        cursor: &Rect,
                        frames: &mut u64,
                        timing: &mut Timing| {
@@ -242,9 +336,9 @@ fn main() {
             return;
         }
         let t0 = Instant::now();
-        ui.render(canvas);
+        ui.render(surf, fonts, mats);
         let (cx, cy) = (cursor.x0, cursor.y0);
-        let r = disp.present(&canvas.px, dmg, &mut |buf, pitch| {
+        let r = disp.present(&surf.px, dmg, &mut |buf, pitch| {
             draw::paint_cursor(buf, pitch, sw, sh, cx, cy)
         });
         if let Err(e) = r {
@@ -259,11 +353,13 @@ fn main() {
         }
     };
 
-    // First frame (full screen) -> desktop ready.
+    // First frame -> desktop ready.
     present_now(
         &mut ui,
         &mut disp,
-        &mut canvas,
+        &mut surf,
+        &mut fonts,
+        &mut mats,
         &cursor,
         &mut frames,
         &mut timing,
@@ -271,32 +367,33 @@ fn main() {
     ui.boot_secs = Some(uptime());
     let crtc = disp.crtc_size();
     marker(&format!(
-        "ready uptime={:.3} res={}x{} mode={} crtc={:?} present={:?} buffers={} input_devices={:?} guest_cpu_busy={} guest_cpu_total={} modes={}",
+        "ready uptime={:.3} res={}x{} mode={} crtc={:?} present={:?} blur={} fonts={} buffers={} input_devices={:?} guest_cpu_busy={} guest_cpu_total={} modes={}",
         uptime(),
         w,
         h,
         disp.mode_name,
         crtc,
         disp.mode,
+        mats.policy.enabled,
+        fonts.loaded_count,
         if disp.mode == PresentMode::Flip { 2 } else { 1 },
         input.names(),
         guest_cpu().0,
         guest_cpu().1,
         disp.connector_modes.len()
     ));
-    write_state(&ui, true, &disp, frames, wakeups);
-    // Pulse needs a fresh shell.json to report compositor status: poke it once ready.
+    write_state(&ui, true, &disp, frames, wakeups, mats.policy.enabled);
     if let Some(p) = pulse_pid() {
         sys::kill(p, libc::SIGUSR1);
     }
 
-    // Optional idle-metrics marker N seconds after ready (benchmarks): aizo.shell.metrics=N
     let metrics_after: Option<u64> = cmdline_arg("aizo.shell.metrics").and_then(|v| v.parse().ok());
     let ready_at = Instant::now();
     let mut metrics_done = metrics_after.is_none();
     timing = Timing::default();
     let mut last_pulse_poke = Instant::now() - Duration::from_secs(5);
     let mut shutting_down = false;
+
     loop {
         let mut fds = input.fds();
         let n_in = fds.len();
@@ -331,7 +428,15 @@ fn main() {
                 action = a;
             }
         }
-        // While Diagnostics is visible refresh Pulse at <= 1 Hz (ask the daemon, then re-read its file).
+        if ui.blur_toggle_requested {
+            ui.blur_toggle_requested = false;
+            mats.policy.enabled = !mats.policy.enabled;
+            mats.clear_cache();
+            marker(&format!(
+                "event blur {}",
+                if mats.policy.enabled { "on" } else { "off" }
+            ));
+        }
         if ui.has_diag() && last_pulse_poke.elapsed() >= Duration::from_millis(900) {
             last_pulse_poke = Instant::now();
             if let Some(p) = pulse_pid() {
@@ -350,7 +455,9 @@ fn main() {
         present_now(
             &mut ui,
             &mut disp,
-            &mut canvas,
+            &mut surf,
+            &mut fonts,
+            &mut mats,
             &cursor,
             &mut frames,
             &mut timing,
@@ -366,8 +473,12 @@ fn main() {
         if !metrics_done && ready_at.elapsed().as_secs() >= metrics_after.unwrap_or(0) {
             metrics_done = true;
             marker(&format!(
-                "metrics idle_after={}s wakeups={wakeups} {} {}",
+                "metrics idle_after={}s wakeups={wakeups} blur={} blur_hits={} blur_misses={} blur_fallbacks={} {} {}",
                 metrics_after.unwrap_or(0),
+                mats.policy.enabled,
+                mats.blur_hits,
+                mats.blur_misses,
+                mats.blur_fallbacks,
                 self_metrics(),
                 timing.summary()
             ));
@@ -376,18 +487,23 @@ fn main() {
             ui.stats_requested = false;
             let (cpu_busy, cpu_total) = guest_cpu();
             let line = format!(
-                "{} guest_cpu_busy={cpu_busy} guest_cpu_total={cpu_total} wakeups={wakeups} page_flips={} bytes_copied={} full_frame_bytes={}",
+                "{} guest_cpu_busy={cpu_busy} guest_cpu_total={cpu_total} wakeups={wakeups} page_flips={} bytes_copied={} full_frame_bytes={} blur={} blur_hits={} blur_misses={} blur_fallbacks={} last_blur_us={}",
                 timing.summary(),
                 disp.flips,
                 disp.bytes_copied,
-                disp.full_frame_bytes
+                disp.full_frame_bytes,
+                mats.policy.enabled,
+                mats.blur_hits,
+                mats.blur_misses,
+                mats.blur_fallbacks,
+                mats.last_blur_us
             );
             marker(&format!("stats {line}"));
             ui.note(format!("stats: {line}"));
             timing = Timing::default();
         }
         if had_damage {
-            write_state(&ui, true, &disp, frames, wakeups);
+            write_state(&ui, true, &disp, frames, wakeups, mats.policy.enabled);
         }
         if action == ui::Action::Shutdown && !shutting_down {
             shutting_down = true;
@@ -395,7 +511,6 @@ fn main() {
                 "shutdown requested uptime={:.3} frames={frames}",
                 uptime()
             ));
-            // PID 1 (aizo-init or BusyBox init) powers off gracefully on SIGUSR2.
             sys::kill(1, libc::SIGUSR2);
         }
     }

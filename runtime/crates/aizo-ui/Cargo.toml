@@ -1,0 +1,13 @@
+[package]
+name = "aizo-ui"
+description = "AiZO UI Kit: native design tokens, typography, materials, layout, and UI components for AiZO OS"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+ab_glyph.workspace = true
+
+[lints]
+workspace = true

@@ -226,8 +226,11 @@ pub fn keychar(code: u16, shift: bool) -> Option<char> {
 pub const KEY_ESC: u16 = 1;
 pub const KEY_BACKSPACE: u16 = 14;
 pub const KEY_ENTER: u16 = 28;
+pub const KEY_LCTRL: u16 = 29;
+pub const KEY_K: u16 = 37;
 pub const KEY_LSHIFT: u16 = 42;
 pub const KEY_RSHIFT: u16 = 54;
+pub const KEY_RCTRL: u16 = 97;
 pub const KEY_LMETA: u16 = 125;
 pub const KEY_F12: u16 = 88;
 pub const KEY_PAGEUP: u16 = 104;

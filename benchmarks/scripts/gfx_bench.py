@@ -65,10 +65,12 @@ def one_run(cfg, run, kind):
     w, h = map(int, cfg["res"].split("x"))
     services = "/sbin/aizo-pulse,/sbin/aizo-shell" if cfg.get("pulse", True) else "/sbin/aizo-shell"
     extra = f"aizo.shell.metrics={IDLE}" if kind == "idle" else ""
+    if cfg.get("blur") is not None:
+        extra = (extra + f" aizo.blur={1 if cfg['blur'] else 0}").strip()
     g = Guest(res=(w, h), mem=cfg.get("mem", 256), smp=cfg.get("smp", 1), tag=f"bench-{cfg['name']}-{kind}-{run}", services=services,
               extra_cmdline=extra, present=cfg.get("present"), logdir=os.path.join(OUT, "serial")).start()
     r = {"config": cfg["name"], "kind": kind, "run": run, "accel": ACCEL, "res": cfg["res"], "mem_mib": cfg.get("mem", 256),
-         "pulse": cfg.get("pulse", True), "present": cfg.get("present") or "flip", "ok": False}
+         "pulse": cfg.get("pulse", True), "present": cfg.get("present") or "flip", "blur": cfg.get("blur", True), "ok": False}
     try:
         m = g.wait_for(r"AIZO-SHELL ready[^\r\n]*modes=\d+", 180)
         if not m: r["error"] = "not ready"; return r
@@ -90,16 +92,16 @@ def one_run(cfg, run, kind):
         r["interactive_host_wall_s"] = round(time.time() - g.t0, 3) if ok else None
         g.click(w - 10, h - 10)   # close the launcher by clicking the wallpaper
         # ---- Console window, then the active phases
-        g.click(36, 14); g.wait_for(r"launcher open", 20); g.click(100, 43); g.wait_for(r"window-open Console", 20); time.sleep(1.0)
+        g.click(36, 14); g.wait_for(r"launcher open", 20); g.click(80, 103); g.wait_for(r"window-open Console", 20); time.sleep(1.0)
         st0, n = stats(g, len(re.findall(r"AIZO-SHELL stats", g.text())))  # reset counters, take the CPU baseline
         prev = (st0.get("guest_cpu_busy", 0), st0.get("guest_cpu_total", 0))
-        r["window_move"], n, prev = phase(g, "window_move", PH, lambda: drag(g, 200, 62, 120, 80, 4 * PH, 0.25), n, prev)
+        r["window_move"], n, prev = phase(g, "window_move", PH, lambda: drag(g, 200, 70, 120, 80, 4 * PH, 0.25), n, prev)
         def term():
             g.typ("yes aizo | head -n 600"); g.key("ret")
         r["terminal"], n, prev = phase(g, "terminal", PH, term, n, prev)
         def files():
-            g.click(36, 14); g.wait_for(r"launcher open", 20); g.click(100, 71); g.wait_for(r"window-open Files", 20); time.sleep(0.5)
-            for i in range(10): g.click(150, 80 + 24 + 6 + 18 + 4 + (1 if i % 2 == 0 else 0) * 18 + 9); time.sleep(0.3)
+            g.click(36, 14); g.wait_for(r"launcher open", 20); g.click(80, 133); g.wait_for(r"window-open Files", 20); time.sleep(0.5)
+            for i in range(10): g.click(280, 82 + 34 + 36 + 5 + (1 if i % 2 == 0 else 0) * 26 + 12); time.sleep(0.3)
         r["file_browse"], n, prev = phase(g, "file_browse", PH, files, n, prev)
         r["render_workload"], n, prev = phase(g, "render_workload", PH, lambda: drag(g, 240, 100, 200, 140, 40 * PH // 6 * 4, 0.04), n, prev)
         r["host_mem_end_kb"] = proc_mem(pid)
@@ -112,6 +114,11 @@ def one_run(cfg, run, kind):
 def configs():
     c = []
     if "res" in SUITE: c += [{"name": f"res-{x}", "res": x} for x in RES]
+    if "blur" in SUITE:
+        c += [
+            {"name": "blur-on-1024x768", "res": "1024x768", "blur": True},
+            {"name": "blur-off-1024x768", "res": "1024x768", "blur": False},
+        ]
     if "pulse" in SUITE: c += [{"name": "pulse-off-1280x800", "res": "1280x800", "pulse": False}]
     if "present" in SUITE: c += [{"name": "present-dirty-1280x800", "res": "1280x800", "present": "dirty"}]
     if "mem" in SUITE: c += [{"name": f"mem-{m}M-1024x768", "res": "1024x768", "mem": m, "idle_only": True} for m in (128, 512)]

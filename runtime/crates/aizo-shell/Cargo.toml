@@ -1,12 +1,13 @@
 [package]
 name = "aizo-shell"
-description = "AiZO Shell (Profile A): direct KMS/DRM + evdev desktop shell, software rendered, libc only"
+description = "AiZO Shell (Profile A): direct KMS/DRM + evdev desktop shell built on aizo-ui"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
 
 [dependencies]
+aizo-ui.workspace = true
 serde_json.workspace = true
 libc.workspace = true
 

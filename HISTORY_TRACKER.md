@@ -112,6 +112,49 @@ M001 "cpu.max flaky under TCG" was wrong (deterministic 5/5 failure, HZ-fallback
 Run on the Intel iMac with HVF (`tests/hvf/smoke.sh`, then ksft + gfx bench); investigate initramfs hash drift; rebuild production rootfs and re-run regression suites; evaluate Profile B/C; profile shell CPU in file/render phases.
 
 ---
+
+## Milestone 003 — Native UI Kit (`aizo-ui`) & Desktop Evolution
+- **Date:** 2026-12-09 · **Branch:** `main` · **Stage:** pre-alpha / native UI framework & desktop refinement
+- **Environment:** Linux cloud VM (`Linux-6.18.65-x86_64`), 2 logical CPUs, no `/dev/kvm`; QEMU 8.2.2 **TCG only**. HVF/KVM **not run**. Benchmarks: 5 runs/config (**PRELIMINARY**, `<30`).
+
+### Integrated
+| Area | Integration |
+|---|---|
+| UI Framework | New `#![forbid(unsafe_code)]` workspace crate `runtime/crates/aizo-ui` (`geom`, `tokens`, `font`, `surface`, `icon`, `layout`, `material`, `widgets`, `gallery`), single external dep `ab_glyph` `0.2.32` (+ `ttf-parser` `0.25.1`, pure safe Rust) |
+| Design System | Centralized semantic tokens (Dark `#0C0C0E / #1C1C20 / #2C2C32 / #F2F2F5 / #587CFF`, Light `#F5F5F7 / #FFFFFF / #E6E6EB / #18181B / #345DE6`), 4-pt spacing, rounded geometry, hairline borders, restrained shadows, zero green branding |
+| Typography | Bundled minimal variants of **OpenMono** (`v1.001`, Anomaly, SIL OFL 1.1) and **Inter** (`v4.1`, rsms, SIL OFL 1.1) (`Regular` + `SemiBold` + OFL notices in `graphics/fonts/`, installed to `/usr/share/fonts/aizo/` in gfx overlay only); bounded 2,048-glyph cache + 8×16 bitmap fallback |
+| Materials & Blur | `Opaque`, `Translucent`, and optional `BackdropBlur` (`aizo.blur=0\|1`, runtime toggle); damage-clipped 2× downsampled 2-pass separable integer box blur, reusable scratch buffers, `content_gen`-keyed bounded cache, translucent fallback; zero continuous rendering |
+| Desktop & Apps | Migrated `aizo-shell` (`821 KiB` static musl) to `aizo-ui`: minimal top system bar (theme & blur toggles, no raw kernel dump in chrome), compact searchable launcher (`Ctrl K` / `Super`), window chrome (`− □ ×`, drag + resize + shadow-aware damage), migrated **Files** (sidebar + toolbar + scrollable list), **Console**, **Diagnostics** (card sections + real Pulse data), **About**, and interactive **UI Kit Gallery** |
+| Tests & Benchmarks | Updated `tests/gfx/test_desktop.py` (real QMP scanout checks + Gallery + Dark/Light switch), `benchmarks/scripts/gfx_bench.py` (`blur-on` vs `blur-off` suite), 57 Rust unit tests (`make test-rust` clean) |
+| Docs | ADR 0014 (`docs/adr/0014-native-ui-kit.md`), `docs/m003-ui-kit-report.md`, `docs/ui-kit.md`, updated `docs/licenses.md`, `docs/licenses/rust-crates.csv`, `versions.env`, `graphics/README.md`, `docs/architecture/overview.md`, `README.md` |
+
+### Key results (QEMU 8.2.2 TCG, 2 vCPU, `1024×768`, 256 MiB guest, `n = 5` = PRELIMINARY)
+- **Before vs after renderer optimization** (pre-rendered wallpaper scanline cache + shadow interior band skipping in `aizo-ui/src/surface.rs`):
+  - `window_move` frame mean: `178.8 ms` → **`22.39 ms`** (`blur-on`, **8.0× faster**), guest CPU `76.0%` → **`14.1%`**.
+  - `terminal` frame mean: `183.8 ms` → **`25.27 ms`** (`blur-on`, **7.3× faster**).
+  - `file_browse` frame mean: `703.1 ms` → **`42.01 ms`** (`blur-on`, **16.7× faster**).
+  - `render_workload` frame mean: `861.3 ms` → **`64.80 ms`** (`blur-on`, **13.3× faster**).
+- **Blur On vs Blur Off (post-opt):** idle wakeups `1 [1–1]` per 8 s window for both; idle guest CPU `3.98%` vs `4.08%`; shell RSS `10,250 KiB` vs `10,160 KiB` (`+90 KiB`); `window_move` `22.39 ms` vs `19.44 ms` (`+2.95 ms` / +15%); `terminal` `25.27 ms` vs `24.45 ms` (`+0.82 ms` / +3.4%).
+- **Footprint:** `aizo-shell` static musl binary `821 KiB`; `initramfs-gfx-overlay.cpio.zst` `1.11 MiB` (includes 4 TTF variants + OFL notices); headless `initramfs-min.cpio.zst` untouched. Live guest memory ~39 MiB used of 242 MiB.
+- **Validation:** `make test-rust` (57 tests, `fmt`, `clippy -D warnings`) pass; `tests/gfx/test_desktop.py Desktop.test_interactive_desktop` passes (`29.4 s`, `fonts=4`, `blur=true`, real Pulse telemetry, Dark ↔ Light switch, graceful shutdown); 20/20 benchmark runs clean.
+
+### Errors found and fixed during the milestone
+- Per-frame software-FPU `sqrt`/`sin` in `draw_wallpaper` and full-interior alpha blending in `draw_shadow` caused `178 ms` `window_move` frames under TCG → caught by benchmarking, fixed with `Surface::wallpaper_cache` scanline blits and 4-band exterior shadow clipping (7.3×–16.7× speedup).
+- Rounded corner clip leak in `draw_material_backdrop` and gallery scroll range clipping → fixed after inspecting native PNG renders.
+
+### Not verified / open
+- HVF/KVM execution (no `/dev/kvm` on host); `<30` runs per benchmark config (preliminary).
+- Test `initramfs-min.cpio.zst` assembled with `busybox-static` + `guest/rootfs-overlay` to avoid a full Buildroot toolchain rebuild in this session (`make rootfs` unchanged).
+- Multi-resolution (`test_resolutions`) and repeated-boot (`test_repeated_boot_cycles`) suites not re-run after M003 changes.
+- Wayland/X11 application compatibility remains deferred (ADR 0012).
+
+### Evidence
+`docs/adr/0014-native-ui-kit.md` · `docs/m003-ui-kit-report.md` · `docs/ui-kit.md` · `benchmarks/results/20261209T235545Z-gfx/` · `benchmarks/results/20261210T000623Z-gfx/` · `docs/screenshots/m003/`
+
+### Next
+Run full regression + 30-run benchmarks on hardware-accelerated KVM/HVF; run `test_resolutions` and `test_repeated_boot_cycles`; rebuild production rootfs via `make rootfs`; evaluate Wayland client compatibility path (ADR 0012).
+
+---
 <!-- Template for next entry:
 ## Milestone NNN — Title
 - Date / branch / environment (accelerator!)
